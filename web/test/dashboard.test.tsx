@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../src/App.js';
@@ -91,6 +91,12 @@ function mountDashboard() {
 }
 
 describe('dashboard', () => {
+  // range/predicting now persist across navigation (sessionStorage), so a
+  // range change in one test would otherwise leak into the next.
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
   it('shows net worth, assets and liabilities totals', async () => {
     mountDashboard();
     // currency symbol varies by system locale ($ / US$) — match the number;
@@ -209,6 +215,47 @@ describe('dashboard', () => {
     // … and the card is captioned as today's money.
     expect(screen.getByText(/today’s money/i)).toBeInTheDocument();
     expect(within(basis).getByRole('button', { name: /^real$/i })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('leaving prediction clears a pinned future "view as" date (BUG-002)', async () => {
+    // A future point between "today" and the horizon, so the scrubber can pin
+    // a date that isn't just the endpoint (which scrubs back to unpinned/null).
+    const predictionWithFuturePoint = {
+      range: '6M',
+      today: '2026-06-01',
+      points: [
+        ...prediction.points.slice(0, 2),
+        { date: '2026-09-01', assetsMinor: 53_000_00, liabilitiesMinor: 19_000_00, netWorthMinor: 34_000_00, trendMinor: 34_000_00 },
+        prediction.points[2]!,
+      ],
+    };
+    mockFetch([
+      [/\/api\/auth\/me/, { user: demoUser }],
+      [/\/api\/dashboard\/summary\?.*predict=1/, projectedSummary],
+      [/\/api\/dashboard\/changes\?.*predict=1/, projectedChanges],
+      [/\/api\/dashboard\/changes/, changes],
+      [/\/api\/dashboard\/prediction/, predictionWithFuturePoint],
+      [/\/api\/dashboard\/summary/, summary],
+      [/\/api\/dashboard\/history/, history],
+    ]);
+    renderWithProviders(<App />, { route: '/' });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: /prediction mode/i }));
+    await screen.findByRole('button', { name: /exit prediction/i });
+
+    // Scrub to the interior future point — pins a future "view as" date.
+    const scrubber = await screen.findByRole('slider', { name: /view as date/i });
+    fireEvent.change(scrubber, { target: { value: '2' } });
+    expect(await screen.findByRole('button', { name: /exit view as/i })).toHaveTextContent('2026-09-01');
+    expect(sessionStorage.getItem('concise.historicalAsOf')).toBe('2026-09-01');
+
+    // Exiting prediction must clear it — a future date means nothing once the
+    // mode that reinterprets it as a projection target is gone.
+    await user.click(screen.getByRole('button', { name: /exit prediction/i }));
+    expect(screen.queryByRole('button', { name: /exit view as/i })).not.toBeInTheDocument();
+    expect(sessionStorage.getItem('concise.historicalAsOf')).toBeNull();
+    expect((await screen.findAllByText(/30,000\.00/)).length).toBeGreaterThan(0); // live figures return
   });
 
   it('toggles full-screen graph mode', async () => {

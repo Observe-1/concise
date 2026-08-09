@@ -38,6 +38,11 @@ const CADENCE_SHORT: Record<string, string> = {
   daily: 'day', weekly: 'wk', monthly: 'mo', quarterly: 'qtr', yearly: 'yr',
 };
 
+// Prediction can't project an unbounded future, so MAX (ALL) is hidden — mirrors
+// the dashboard's prediction range set. Shared by the page's own range picker
+// (while predicting) and the detail popup's chart range picker.
+const PREDICTION_RANGES = RANGES.filter((r) => r !== 'ALL');
+
 /**
  * Compact summary of a recurring schedule for the holding badge: a direction
  * arrow, the fixed amount or percent, and the cadence. The full schedule name
@@ -195,7 +200,7 @@ function HoldingRow({
             if (!historical) onEdit();
           }}
           disabled={historical}
-          title={historical ? 'Read-only while viewing a past date — exit “view as” to edit.' : undefined}
+          title={historical ? 'Read-only while viewing a past date or a prediction — exit that mode to edit.' : undefined}
           className={`flex flex-1 min-w-0 items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-ink-800/50 disabled:hover:bg-transparent ${h.excludeFromTotals ? 'opacity-60' : ''}`}
         >
           <span className="min-w-0">
@@ -292,11 +297,13 @@ export function HoldingsPage({ kind }: { kind: HoldingKind }) {
   const copy = COPY[kind];
   const side: HoldingSide = kind === 'assets' ? 'asset' : 'liability';
   const { data: me } = useMe();
-  // Historical view: the list reads as of the pinned date and is read-only —
-  // mutating the past from here would be misleading.
-  const { asOf } = useHistoricalView();
-  const historical = asOf !== null;
-  const holdings = useHoldings(kind, asOf);
+  // View mode, shared with the dashboard: a pinned past date is read-only
+  // "view as"; prediction mode projects every value forward instead. Both are
+  // mutually exclusive states this page must reflect, not just the dashboard.
+  const { asOf, predicting, range: predictRange, setRange: setPredictRange } = useHistoricalView();
+  const viewingPast = asOf !== null && !predicting;
+  const readOnly = asOf !== null || predicting;
+  const holdings = useHoldings(kind, asOf, predicting ? { range: predictRange } : undefined);
   const marketRefresh = useMarketRefresh();
   // Separate from the edit-modal form's own mutation instance (HoldingForm),
   // so this inline toggle's pending/error state never cross-talks with it.
@@ -304,9 +311,13 @@ export function HoldingsPage({ kind }: { kind: HoldingKind }) {
   const [toggleError, setToggleError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<HoldingDto | null>(null);
-  // Quick-select range driving the per-holding % change column.
-  const [range, setRange] = useState<HistoryRange>('1Y');
-  const changes = useHoldingChanges(kind, range, asOf);
+  // Quick-select range driving the per-holding % change column in live mode.
+  // While predicting, the shared range takes over so this page's projected
+  // values and totals agree with the dashboard's (same target date).
+  const [liveRange, setLiveRange] = useState<HistoryRange>('1Y');
+  const range = predicting ? predictRange : liveRange;
+  const setRange = predicting ? setPredictRange : setLiveRange;
+  const changes = useHoldingChanges(kind, range, asOf, predicting);
   const changeById = useMemo(() => {
     const map = new Map<number, number | null>();
     for (const c of changes.data ?? []) map.set(c.id, c.changePct);
@@ -369,7 +380,7 @@ export function HoldingsPage({ kind }: { kind: HoldingKind }) {
           )}
         </div>
         <div className="flex gap-2">
-          {hasMarketEntries && !historical && (
+          {hasMarketEntries && !readOnly && (
             <Button
               variant="ghost"
               onClick={() => marketRefresh.mutate()}
@@ -378,13 +389,18 @@ export function HoldingsPage({ kind }: { kind: HoldingKind }) {
               {marketRefresh.isPending ? 'Refreshing…' : 'Refresh prices'}
             </Button>
           )}
-          {!historical && <Button onClick={() => setAdding(true)}>{copy.addLabel}</Button>}
+          {!readOnly && <Button onClick={() => setAdding(true)}>{copy.addLabel}</Button>}
         </div>
       </header>
 
-      {historical && (
+      {viewingPast && (
         <p className="tabular text-xs font-medium uppercase tracking-wider text-loss-400">
           Viewing as of {asOf} — read-only
+        </p>
+      )}
+      {predicting && (
+        <p className="tabular text-xs font-medium uppercase tracking-wider text-gold-400">
+          {asOf ? `✨ Projected to ${asOf} — read-only` : '✨ Projected forward — read-only'}
         </p>
       )}
 
@@ -393,9 +409,14 @@ export function HoldingsPage({ kind }: { kind: HoldingKind }) {
       {groups.length > 0 && (
         <div className="flex items-center justify-between gap-2">
           <span className="shrink-0 text-xs font-medium uppercase tracking-wider text-ink-400">
-            Change over
+            {predicting ? 'Projected to' : 'Change over'}
           </span>
-          <RangePicker value={range} onChange={setRange} allLabel="Max" />
+          <RangePicker
+            value={range}
+            onChange={setRange}
+            ranges={predicting ? PREDICTION_RANGES : RANGES}
+            allLabel="Max"
+          />
         </div>
       )}
 
@@ -424,7 +445,7 @@ export function HoldingsPage({ kind }: { kind: HoldingKind }) {
                     side={side}
                     tone={copy.tone}
                     currency={currency}
-                    historical={historical}
+                    historical={readOnly}
                     recurringByTarget={recurringByTarget}
                     changeById={changeById}
                     onEdit={() => setEditing(h)}
@@ -445,10 +466,6 @@ export function HoldingsPage({ kind }: { kind: HoldingKind }) {
     </div>
   );
 }
-
-// Prediction can't project an unbounded future, so MAX (ALL) is hidden — mirrors
-// the dashboard's prediction range set.
-const PREDICTION_RANGES = RANGES.filter((r) => r !== 'ALL');
 
 function HoldingForm({
   kind, existing, currency, onClose,

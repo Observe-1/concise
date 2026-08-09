@@ -648,6 +648,63 @@ describe('assets & liabilities API', () => {
     });
   });
 
+  describe('prediction mode (list & changes) — BUG-002', () => {
+    it('projects each holding to the range horizon, matching the dashboard summary total', async () => {
+      const res = await csrf(agent.post('/api/liabilities'))
+        .send({ category: 'loan', name: 'Growing loan', valueMinor: 1_000_00, interestRatePct: 10 });
+      const id = res.body.id;
+
+      const list = await agent.get('/api/liabilities?predict=1&range=1Y');
+      expect(list.status).toBe(200);
+      const projected = (list.body as { id: number; currentValueMinor: number }[]).find((l) => l.id === id);
+      expect(projected!.currentValueMinor).toBe(1_100_00); // +10% after a year
+
+      const summary = await agent.get('/api/dashboard/summary?predict=1&range=1Y');
+      expect(summary.body.liabilitiesMinor).toBe(projected!.currentValueMinor);
+    });
+
+    it('projects percent change from today to the target date', async () => {
+      const res = await csrf(agent.post('/api/liabilities'))
+        .send({ category: 'loan', name: 'Growing loan', valueMinor: 1_000_00, interestRatePct: 10 });
+
+      const changes = await agent.get('/api/liabilities/changes?range=1Y&predict=1');
+      expect(changes.body).toEqual([{ id: res.body.id, changePct: 10 }]);
+    });
+
+    it('projects to a pinned future asOf, agreeing with the dashboard for the same date', async () => {
+      const res = await csrf(agent.post('/api/liabilities'))
+        .send({ category: 'loan', name: 'Growing loan', valueMinor: 1_000_00, interestRatePct: 10 });
+
+      // Half a year out — not exactly +10% (that's the full-year figure).
+      const list = await agent.get('/api/liabilities?predict=1&range=1Y&asOf=2026-12-11');
+      const projected = (list.body as { id: number; currentValueMinor: number }[])
+        .find((l) => l.id === res.body.id)!;
+      expect(projected.currentValueMinor).toBe(1_000_00); // no accrual before the 1yr anniversary
+
+      const summary = await agent.get('/api/dashboard/summary?predict=1&range=1Y&asOf=2026-12-11');
+      expect(summary.body.liabilitiesMinor).toBe(projected.currentValueMinor);
+    });
+
+    it('falls back to live values for range=ALL — no bounded future to project, no 500', async () => {
+      await csrf(agent.post('/api/assets')).send({ category: 'cash', name: 'Cash', valueMinor: 500_00 });
+      const list = await agent.get('/api/assets?predict=1&range=ALL');
+      expect(list.status).toBe(200);
+      expect(list.body[0].currentValueMinor).toBe(500_00);
+
+      const changes = await agent.get('/api/assets/changes?predict=1&range=ALL');
+      expect(changes.status).toBe(200);
+    });
+
+    it('falls back to the historical value for a past asOf, even with predict=1', async () => {
+      const created = await csrf(agent.post('/api/assets'))
+        .send({ category: 'cash', name: 'Savings', valueMinor: 100_00, asOf: '2026-01-01' });
+      await csrf(agent.post(`/api/assets/${created.body.id}/valuations`)).send({ valueMinor: 999_00 });
+
+      const past = await agent.get('/api/assets?predict=1&range=1Y&asOf=2026-02-01');
+      expect(past.body[0].currentValueMinor).toBe(100_00); // as it stood then — not projected
+    });
+  });
+
   describe('graph smoothing between sparse entries', () => {
     const snap = (world: TestWorld, d: string) => (world.ctx.db
       .prepare('SELECT assets_minor FROM snapshots WHERE snapshot_date = ?')

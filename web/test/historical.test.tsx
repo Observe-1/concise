@@ -98,3 +98,65 @@ describe('view-as mode', () => {
     });
   });
 });
+
+// BUG-002: prediction mode used to be component-local state on each page, so
+// it was lost on navigation and the holdings pages had no way to request
+// projected values at all.
+describe('prediction mode', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
+  const prediction = {
+    range: '6M',
+    today: '2026-06-01',
+    points: [
+      { date: '2026-05-20', assetsMinor: 49_000_00, liabilitiesMinor: 20_500_00, netWorthMinor: 28_500_00, trendMinor: 28_500_00 },
+      { date: '2026-06-01', assetsMinor: 50_000_00, liabilitiesMinor: 20_000_00, netWorthMinor: 30_000_00, trendMinor: 30_000_00 },
+      { date: '2026-12-01', assetsMinor: 56_000_00, liabilitiesMinor: 18_000_00, netWorthMinor: 38_000_00, trendMinor: 38_000_00 },
+    ],
+  };
+  const projectedSummary = {
+    assetsMinor: 56_000_00, liabilitiesMinor: 18_000_00, netWorthMinor: 38_000_00, currency: 'USD',
+    assetsByCategory: [], liabilitiesByCategory: [],
+  };
+  const projectedChanges = { range: '6M', assetsChangePct: 12, liabilitiesChangePct: -10, netWorthChangePct: 26.7 };
+  const liveChanges = { range: '6M', assetsChangePct: null, liabilitiesChangePct: null, netWorthChangePct: null };
+
+  it('survives navigation to Assets, which shows projected values instead of live ones', async () => {
+    const calls = mockFetch([
+      [/\/api\/auth\/me/, { user: demoUser }],
+      [/\/api\/dashboard\/summary\?.*predict=1/, projectedSummary],
+      [/\/api\/dashboard\/changes\?.*predict=1/, projectedChanges],
+      [/\/api\/dashboard\/changes/, liveChanges],
+      [/\/api\/dashboard\/prediction/, prediction],
+      [/\/api\/dashboard\/summary/, summary],
+      [/\/api\/dashboard\/history/, history],
+      [/\/api\/assets\?predict=1/, [{
+        id: 1, category: 'cash', name: 'Checking', notes: null, metal: null, valuationMode: 'manual',
+        marketSymbol: null, quantity: null, currentValueMinor: 5_500_00,
+        lastValuedAt: '2026-06-11T12:00:00.000Z', createdAt: '2024-06-11T12:00:00.000Z',
+      }]],
+    ]);
+    renderWithProviders(<App />, { route: '/' });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: /prediction mode/i }));
+    await waitFor(() => {
+      expect(calls.some((c) => /\/api\/dashboard\/prediction\?range=/.test(c.url))).toBe(true);
+    });
+
+    await user.click(screen.getAllByRole('link', { name: /assets/i })[0]!);
+
+    // Prediction mode is still on: the list requests + shows the projected
+    // value (5,500.00), not the live one, and the page is read-only with a
+    // projection banner (never a misleading "viewing as of" label).
+    expect((await screen.findAllByText(/5,?500\.00/)).length).toBeGreaterThan(0);
+    expect(screen.getByText(/projected forward/i)).toBeInTheDocument();
+    expect(screen.queryByText(/viewing as of/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add asset/i })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(calls.some((c) => /\/api\/assets\?predict=1&range=6M/.test(c.url))).toBe(true);
+    });
+  });
+});

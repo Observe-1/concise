@@ -31,10 +31,8 @@ function rangeLabel(range: HistoryRange): string {
 
 export function DashboardPage() {
   const { data: me } = useMe();
-  const { asOf, setAsOf } = useHistoricalView();
-  const [range, setRange] = useState<HistoryRange>('6M');
+  const { asOf, setAsOf, predicting, setPredicting, range, setRange } = useHistoricalView();
   const [fullscreen, setFullscreen] = useState(false);
-  const [predicting, setPredicting] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [combinedView, setCombinedView] = useState(false);
   const [real, setReal] = useState(false);
@@ -76,12 +74,6 @@ export function DashboardPage() {
     () => (combinedView ? [] : (pieLiabilities.data ?? []).map((h) => ({ id: h.id, name: h.name, value: h.currentValueMinor }))),
     [pieLiabilities.data, combinedView],
   );
-
-  // MAX has no bounded future — leaving it selected on entering prediction
-  // mode would have nothing to project, so fall back to 1Y.
-  useEffect(() => {
-    if (predicting && range === 'ALL') setRange('1Y');
-  }, [predicting, range]);
 
   // The partner may unlink while combined view is open — fall back to "Me"
   // rather than show a stuck error state.
