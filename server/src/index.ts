@@ -3,6 +3,7 @@ import { loadConfig } from './config.js';
 import type { AppContext } from './context.js';
 import { openDatabase } from './db/connection.js';
 import { migrate } from './db/migrate.js';
+import { repairPhantomSnapshots } from './db/repair.js';
 import { seed } from './db/seed.js';
 import { startScheduler } from './jobs/scheduler.js';
 import { createLogger } from './lib/logger.js';
@@ -15,6 +16,7 @@ const log = createLogger(config);
 const db = openDatabase(config.dbPath);
 const applied = migrate(db);
 if (applied.length > 0) log.info({ migrations: applied }, 'applied database migrations');
+repairPhantomSnapshots(db, () => new Date());
 if (config.seedOnStart) {
   seed(db);
   log.info('demo account seeded (SEED_ON_START=1)');

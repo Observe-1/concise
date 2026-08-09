@@ -50,6 +50,63 @@ describe('assets & liabilities API', () => {
     expect(after.body).toHaveLength(0);
   });
 
+  describe('deleting a holding recomputes history', () => {
+    const snap = (d: string) => (world.ctx.db
+      .prepare('SELECT assets_minor FROM snapshots WHERE snapshot_date = ?')
+      .get(d) as { assets_minor: number } | undefined)?.assets_minor;
+
+    it('zeroes out every snapshot from the backdated holding\'s first valuation, not just today', async () => {
+      const created = await csrf(agent.post('/api/assets'))
+        .send({ category: 'cash', name: 'Old savings', valueMinor: 100_00, asOf: '2026-01-01' });
+      expect(snap('2026-01-01')).toBe(100_00);
+      expect(snap('2026-06-11')).toBe(100_00);
+
+      await csrf(agent.delete(`/api/assets/${created.body.id}`)).expect(204);
+
+      expect(snap('2026-01-01')).toBe(0);
+      expect(snap('2026-03-15')).toBe(0);
+      expect(snap('2026-06-11')).toBe(0);
+    });
+
+    it('leaves a surviving overlapping holding\'s values intact', async () => {
+      const deleted = await csrf(agent.post('/api/assets'))
+        .send({ category: 'cash', name: 'Gone', valueMinor: 100_00, asOf: '2026-01-01' });
+      await csrf(agent.post('/api/assets'))
+        .send({ category: 'cash', name: 'Stays', valueMinor: 50_00, asOf: '2026-01-01' });
+      expect(snap('2026-01-01')).toBe(150_00);
+
+      await csrf(agent.delete(`/api/assets/${deleted.body.id}`)).expect(204);
+
+      expect(snap('2026-01-01')).toBe(50_00);
+      expect(snap('2026-06-11')).toBe(50_00);
+    });
+
+    it('does not touch a legacy wealth point inside the deleted holding\'s range', async () => {
+      await csrf(agent.post('/api/history/legacy'))
+        .send({ date: '2026-02-01', netWorthMinor: 42 }).expect(201);
+      const created = await csrf(agent.post('/api/assets'))
+        .send({ category: 'cash', name: 'Old savings', valueMinor: 100_00, asOf: '2026-01-01' });
+
+      await csrf(agent.delete(`/api/assets/${created.body.id}`)).expect(204);
+
+      const legacy = world.ctx.db
+        .prepare("SELECT net_worth_minor, source FROM snapshots WHERE snapshot_date = '2026-02-01'")
+        .get() as { net_worth_minor: number; source: string };
+      expect(legacy).toEqual({ net_worth_minor: 42, source: 'legacy' });
+    });
+
+    it('does not crash deleting a holding with no valuations, and still refreshes today', async () => {
+      // A liability created with a zero valueMinor still gets a valuation row
+      // via createHolding, so exercise the no-valuation path directly.
+      const id = world.ctx.db
+        .prepare('INSERT INTO assets (user_id, category, name) VALUES (?, ?, ?)')
+        .run((world.ctx.db.prepare('SELECT id FROM users').get() as { id: number }).id, 'cash', 'Empty')
+        .lastInsertRowid as number;
+      await csrf(agent.delete(`/api/assets/${id}`)).expect(204);
+      expect(snap('2026-06-11')).toBe(0);
+    });
+  });
+
   it('rejects invalid payloads', async () => {
     await csrf(agent.post('/api/assets'))
       .send({ category: 'spaceships', name: 'X', valueMinor: 1 }).expect(400);

@@ -2,6 +2,7 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../src/db/connection.js';
 import { migrate } from '../src/db/migrate.js';
+import { repairPhantomSnapshots } from '../src/db/repair.js';
 import { seed } from '../src/db/seed.js';
 
 function freshDb(): DatabaseSync {
@@ -85,6 +86,67 @@ describe('schema', () => {
     );
     insert.run(userId);
     expect(() => insert.run(userId)).toThrow(/UNIQUE/);
+  });
+
+  it('rejects calendar-invalid snapshot dates', () => {
+    const userId = insertUser(db);
+    expect(() =>
+      db.prepare(
+        `INSERT INTO snapshots (user_id, snapshot_date, assets_minor, liabilities_minor, net_worth_minor)
+         VALUES (?, '2024-04-31', 100, 50, 50)`,
+      ).run(userId),
+    ).toThrow(/CHECK/);
+  });
+});
+
+describe('repairPhantomSnapshots', () => {
+  let db: DatabaseSync;
+  beforeEach(() => {
+    db = freshDb();
+  });
+
+  it('zeroes out orphaned pre-tracking snapshots and leaves legacy rows and current totals intact', () => {
+    const userId = insertUser(db);
+    const assetId = insertAsset(db, userId);
+    db.prepare("INSERT INTO asset_valuations (asset_id, value_minor, source, recorded_at) VALUES (?, 500, 'manual', '2026-01-01T12:00:00.000Z')")
+      .run(assetId);
+
+    // Simulate the leftover of BUG-001: a computed snapshot from before the
+    // asset's first valuation still carries a (now-deleted) holding's value.
+    const insertSnap = db.prepare(
+      `INSERT INTO snapshots (user_id, snapshot_date, assets_minor, liabilities_minor, net_worth_minor, source)
+       VALUES (?, ?, ?, 0, ?, ?)`,
+    );
+    insertSnap.run(userId, '2025-01-01', 999, 999, 'computed'); // orphaned phantom value
+    insertSnap.run(userId, '2026-01-01', 999, 999, 'computed'); // wrong, should recompute to 500
+    insertSnap.run(userId, '2026-06-11', 500, 500, 'computed'); // already correct
+    insertSnap.run(userId, '2025-06-01', 42, 42, 'legacy'); // legacy point must survive untouched
+
+    repairPhantomSnapshots(db, () => new Date('2026-06-11T10:00:00Z'));
+
+    const snap = (d: string) => db.prepare('SELECT assets_minor, source FROM snapshots WHERE snapshot_date = ?')
+      .get(d) as { assets_minor: number; source: string };
+    expect(snap('2025-01-01')).toEqual({ assets_minor: 0, source: 'computed' }); // no asset existed yet
+    expect(snap('2026-01-01')).toEqual({ assets_minor: 500, source: 'computed' });
+    expect(snap('2026-06-11')).toEqual({ assets_minor: 500, source: 'computed' });
+    expect(snap('2025-06-01')).toEqual({ assets_minor: 42, source: 'legacy' });
+  });
+
+  it('runs only once per install', () => {
+    const userId = insertUser(db);
+    db.prepare(
+      `INSERT INTO snapshots (user_id, snapshot_date, assets_minor, liabilities_minor, net_worth_minor)
+       VALUES (?, '2025-01-01', 999, 0, 999)`,
+    ).run(userId);
+
+    repairPhantomSnapshots(db, () => new Date('2026-06-11T10:00:00Z'));
+    // Corrupt it again after the repair has already run and completed.
+    db.prepare("UPDATE snapshots SET assets_minor = 777, net_worth_minor = 777 WHERE snapshot_date = '2025-01-01'").run();
+    repairPhantomSnapshots(db, () => new Date('2026-06-11T10:00:00Z'));
+
+    const snap = db.prepare("SELECT assets_minor FROM snapshots WHERE snapshot_date = '2025-01-01'")
+      .get() as { assets_minor: number };
+    expect(snap.assets_minor).toBe(777); // second call was a no-op
   });
 });
 
