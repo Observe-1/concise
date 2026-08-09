@@ -139,20 +139,39 @@ export function useCompare(from: string | null, to: string | null) {
 
 // ---------- holdings (assets / liabilities) ----------
 
-export function useHoldings(kind: HoldingKind, asOf?: string | null) {
+/**
+ * Holdings list. In prediction mode (`predict` set) each holding's value is
+ * projected forward to the range's horizon — or to the view-as date when one
+ * is pinned — mirroring the dashboard summary's prediction mode.
+ */
+export function useHoldings(kind: HoldingKind, asOf?: string | null, predict?: { range: HistoryRange }) {
   return useQuery({
-    queryKey: ['holdings', kind, asOf ?? null],
-    queryFn: () => api<HoldingDto[]>(`/api/${kind}${asOf ? `?asOf=${asOf}` : ''}`),
+    queryKey: ['holdings', kind, asOf ?? null, predict?.range ?? null],
+    queryFn: () => {
+      const params: string[] = [];
+      if (asOf) params.push(`asOf=${asOf}`);
+      if (predict) params.push('predict=1', `range=${predict.range}`);
+      const qs = params.length ? `?${params.join('&')}` : '';
+      return api<HoldingDto[]>(`/api/${kind}${qs}`);
+    },
     placeholderData: keepPreviousData,
   });
 }
 
-/** Per-holding % change over a range (for the quick-select on holdings pages). */
-export function useHoldingChanges(kind: HoldingKind, range: HistoryRange, asOf?: string | null) {
+/**
+ * Per-holding % change over a range (for the quick-select on holdings pages).
+ * With `predict`, the percentage becomes projected growth from today's live
+ * value to the projected (horizon or view-as) date — mirrors useDashboardChanges.
+ */
+export function useHoldingChanges(
+  kind: HoldingKind, range: HistoryRange, asOf?: string | null, predict = false,
+) {
   return useQuery({
-    queryKey: ['holdings', kind, 'changes', range, asOf ?? null],
+    queryKey: ['holdings', kind, 'changes', range, asOf ?? null, predict],
     queryFn: () =>
-      api<HoldingChangeDto[]>(`/api/${kind}/changes?range=${range}${asOf ? `&asOf=${asOf}` : ''}`),
+      api<HoldingChangeDto[]>(
+        `/api/${kind}/changes?range=${range}${asOf ? `&asOf=${asOf}` : ''}${predict ? '&predict=1' : ''}`,
+      ),
     placeholderData: keepPreviousData,
   });
 }

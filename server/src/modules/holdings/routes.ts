@@ -15,7 +15,7 @@ import {
   holdingChanges, holdingHistory, listHoldings, updateHolding,
 } from './service.js';
 import { createRecurring } from '../recurring/service.js';
-import { buildHoldingPrediction } from '../dashboard/prediction.js';
+import { buildHoldingPrediction, predictionTarget, projectHoldingAt } from '../dashboard/prediction.js';
 import { holdingComposition } from '../dashboard/composition.js';
 import { primeUserMarketPrices } from '../market/service.js';
 
@@ -79,18 +79,56 @@ export function holdingsRoutes(ctx: AppContext, k: HoldingKind): Router {
   const router = Router();
   const schemas = buildSchemas(k);
 
-  router.get('/', (req, res) => {
-    res.json(listHoldings(ctx, k, req.user!.id, asOfParam(req)));
+  // Prediction mode (?predict=1&range=X): every holding's value is projected
+  // to the range's forward horizon, or to asOf when a future view-as date is
+  // pinned — the same target `projectPortfolioAt` uses for the dashboard
+  // summary, so this list's totals reconcile with it exactly.
+  router.get('/', async (req, res) => {
+    const userId = req.user!.id;
+    const asOf = asOfParam(req);
+    if (req.query.predict === '1') {
+      const today = todayISO(ctx.now);
+      const target = predictionTarget(String(req.query.range ?? '').toUpperCase(), asOf, today);
+      if (target) {
+        await primeUserMarketPrices(ctx, userId, addDays(today, -PREDICTION_LOOKBACK_DAYS), today);
+        const projected = listHoldings(ctx, k, userId).map((h) => ({
+          ...h,
+          currentValueMinor: projectHoldingAt(ctx, userId, k, h.id, today, target),
+        }));
+        res.json(projected);
+        return;
+      }
+    }
+    res.json(listHoldings(ctx, k, userId, asOf));
   });
 
   // Per-holding % change over a range (registered before "/:id" so the static
   // path is not captured as an id). asOf scopes it to the historical view.
-  router.get('/changes', (req, res) => {
+  // In prediction mode the percentage is projected growth from today's live
+  // value to the projected (horizon or view-as) date.
+  router.get('/changes', async (req, res) => {
     const range = String(req.query.range ?? 'ALL').toUpperCase();
     if (!isHistoryRange(range)) {
       throw badRequest(`Invalid range; expected one of ${HISTORY_RANGES.join(', ')}`);
     }
-    res.json(holdingChanges(ctx, k, req.user!.id, range, asOfParam(req)));
+    const userId = req.user!.id;
+    const asOf = asOfParam(req);
+    if (req.query.predict === '1') {
+      const today = todayISO(ctx.now);
+      const target = predictionTarget(range, asOf, today);
+      if (target) {
+        await primeUserMarketPrices(ctx, userId, addDays(today, -PREDICTION_LOOKBACK_DAYS), today);
+        const pct = (end: number, base: number): number | null =>
+          base > 0 ? Math.round(((end - base) / base) * 100 * 100) / 100 : null;
+        const changes = listHoldings(ctx, k, userId).map((h) => ({
+          id: h.id,
+          changePct: pct(projectHoldingAt(ctx, userId, k, h.id, today, target), h.currentValueMinor),
+        }));
+        res.json(changes);
+        return;
+      }
+    }
+    res.json(holdingChanges(ctx, k, userId, range, asOf));
   });
 
   router.post('/', async (req, res) => {
