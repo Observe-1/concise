@@ -629,8 +629,18 @@ export async function updateHolding(
 export function deleteHolding(ctx: AppContext, k: HoldingKind, userId: number, id: number): void {
   withTransaction(ctx.db, () => {
     getRow(ctx, k, userId, id); // 404 if not owned
+    // Every snapshot from the holding's first valuation onward included its
+    // contribution, so deleting it must recompute that whole range — not just
+    // today. Read the anchor before the cascade removes the valuation rows.
+    const first = ctx.db
+      .prepare(`SELECT MIN(recorded_at) AS r FROM ${k.valuationTable} WHERE ${k.fk} = ?`)
+      .get(id) as { r: string | null };
     ctx.db.prepare(`DELETE FROM ${k.table} WHERE id = ?`).run(id);
-    refreshTodaySnapshot(ctx, userId);
+    if (first.r) {
+      recomputeSnapshotRange(ctx.db, userId, first.r.slice(0, 10), todayISO(ctx.now));
+    } else {
+      refreshTodaySnapshot(ctx, userId);
+    }
   });
 }
 
