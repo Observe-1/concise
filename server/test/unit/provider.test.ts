@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SimulatedPriceProvider, holdingValueMinor } from '../../src/modules/market/provider.js';
 import { computeTrend, downsample } from '../../src/modules/dashboard/routes.js';
+import { addDays } from '../../src/lib/dates.js';
 
 describe('SimulatedPriceProvider', () => {
   const provider = new SimulatedPriceProvider();
@@ -117,16 +118,53 @@ describe('computeTrend', () => {
 });
 
 describe('downsample', () => {
+  // Real callers always pass HistoryPointDto-shaped rows (a `date` field plus
+  // whatever else); a minimal stand-in is enough to exercise the algorithm.
+  const point = (date: string) => ({ date, v: date });
+  const dailySeries = (start: string, days: number) =>
+    Array.from({ length: days }, (_, i) => point(addDays(start, i)));
+
   it('returns short series unchanged', () => {
-    expect(downsample([1, 2, 3], 5)).toEqual([1, 2, 3]);
+    const series = dailySeries('2026-01-01', 3);
+    expect(downsample(series, 5)).toEqual(series);
   });
 
-  it('caps length and always keeps both endpoints', () => {
-    const series = Array.from({ length: 1000 }, (_, i) => i);
+  it('caps length and always keeps both endpoints, staying in ascending unique-date order', () => {
+    const series = dailySeries('2023-01-01', 1000);
     const out = downsample(series, 400);
     expect(out.length).toBeLessThanOrEqual(400);
-    expect(out[0]).toBe(0); // isolated early points (legacy wealth) must survive
-    expect(out[out.length - 1]).toBe(999);
-    expect([...out]).toEqual([...out].sort((a, b) => a - b));
+    expect(out[0]).toBe(series[0]); // isolated early points (legacy wealth) must survive
+    expect(out[out.length - 1]).toBe(series[999]);
+    expect([...out].every((p, i, arr) => i === 0 || p.date > arr[i - 1]!.date)).toBe(true);
+  });
+
+  // BUG-003: the chart places points on a category axis (equal width per
+  // entry, not per unit of time), so a series that mixes sparse old points
+  // with dense recent ones must be resampled evenly across calendar time —
+  // otherwise the sparse era collapses to a sliver and the dense era eats
+  // most of the chart, however many points each era actually contains.
+  it('spreads sparse legacy points and dense recent points evenly across calendar time', () => {
+    // 9 yearly legacy points (2016-2024) + ~330 daily rows for the last year:
+    // 340 raw rows total, comfortably under the 400 cap on their own, so a
+    // naive "return as-is when under the cap" would leave them exactly this
+    // lopsided (330 rows for 1 of the 10 years, 9 for the other 9).
+    const legacy = Array.from({ length: 9 }, (_, i) => point(`${2016 + i}-01-01`));
+    const dense = dailySeries('2025-07-15', 331);
+    const series = [...legacy, ...dense];
+    expect(series.length).toBeLessThan(400);
+
+    const out = downsample(series, 400);
+
+    // Roughly 9/10 of the total span (2016-01-01..2026-06-11) predates the
+    // dense era's start — the resampled series should reflect that, not the
+    // 9-vs-330 point-count split of the raw rows.
+    const beforeDenseEra = out.filter((p) => p.date < '2025-07-15').length;
+    expect(beforeDenseEra / out.length).toBeGreaterThan(0.7);
+
+    // Every date is still unique and ascending (required for the chart's
+    // ReferenceLine lookups), and both true endpoints survive.
+    expect([...out].every((p, i, arr) => i === 0 || p.date > arr[i - 1]!.date)).toBe(true);
+    expect(out[0]!.date).toBe('2016-01-01');
+    expect(out[out.length - 1]!.date).toBe(dense[dense.length - 1]!.date);
   });
 });

@@ -29,17 +29,42 @@ export function computeTrend(values: number[], windowDays = TREND_WINDOW_DEFAULT
   });
 }
 
-/** Thin the series to at most `max` points, always keeping both endpoints
- *  (isolated early points, e.g. legacy wealth, must survive). */
-export function downsample<T>(points: T[], max: number): T[] {
-  if (points.length <= max) return points;
-  const stride = Math.ceil(points.length / max);
+const DAY_MS = 86_400_000;
+const dayNum = (iso: string) => Math.floor(Date.parse(`${iso}T00:00:00Z`) / DAY_MS);
+const isoOfDay = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10);
+
+/**
+ * Thin a chronological series to at most `max` points, evenly spaced by
+ * CALENDAR TIME rather than by array index. The chart renders points on a
+ * category axis (equal width per entry), so if the source rows are unevenly
+ * dense in time — e.g. sparse yearly legacy points far in the past next to
+ * dense daily rows for the last year — returning (or index-striding) them
+ * as-is visually squashes the sparse era into a sliver and stretches the
+ * dense era across most of the chart, even though each represents a very
+ * different span of real time.
+ *
+ * Each of the (at most) `max` output dates is evenly spaced across the
+ * series' full span; it carries the latest real point's values on or before
+ * it (never interpolated — every figure shown was actually recorded) but is
+ * relabelled with its own grid date, so the category axis sees genuinely
+ * even spacing. Always keeps the series' true first and last point (isolated
+ * boundary data, e.g. a lone legacy point, must survive) and its own date.
+ */
+export function downsample<T extends { date: string }>(points: T[], max: number): T[] {
+  if (points.length <= 1) return points;
+  const firstDay = dayNum(points[0]!.date);
+  const lastDay = dayNum(points[points.length - 1]!.date);
+  const span = lastDay - firstDay;
+  if (span <= 0) return points; // everything on one calendar day — nothing to spread out
+
+  const bucketCount = Math.max(2, Math.min(max, span + 1));
   const out: T[] = [];
-  for (let i = points.length - 1; i >= 0; i -= stride) out.push(points[i]!);
-  out.reverse();
-  if (out[0] !== points[0]) {
-    out.unshift(points[0]!);
-    if (out.length > max) out.splice(1, 1);
+  let cursor = 0;
+  for (let b = 0; b < bucketCount; b++) {
+    const targetDay = firstDay + Math.round((span * b) / (bucketCount - 1));
+    while (cursor + 1 < points.length && dayNum(points[cursor + 1]!.date) <= targetDay) cursor++;
+    const source = points[cursor]!;
+    out.push(source.date === isoOfDay(targetDay) ? source : { ...source, date: isoOfDay(targetDay) });
   }
   return out;
 }
