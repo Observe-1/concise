@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import type { DateFormatId } from '@api';
 import {
   useBackupOverview, useDeleteAllData, useDeleteLegacyWealth, useLegacyWealth, useLogout, useMe,
   useRunBackup, useSetLegacyWealth, useSettings, useUpdateBackupSettings, useUpdateSettings,
@@ -11,6 +12,8 @@ import { GoalsSection } from '../components/GoalsSection.js';
 import { HouseholdSection } from '../components/HouseholdSection.js';
 import { Button, Card, EmptyState, ErrorNote, Field, Input, Select, Spinner, SuccessNote } from '../components/ui.js';
 import { DatePicker } from '../components/DatePicker.js';
+import { useDateFormat } from '../hooks/useDateFormat.js';
+import { DATE_FORMAT_OPTIONS } from '../lib/dateFormat.js';
 import { formatMinor, parseSignedToMinor } from '../lib/money.js';
 
 const CURRENCIES = [
@@ -79,10 +82,14 @@ function AccountSection() {
   const logout = useLogout();
   const navigate = useNavigate();
   const [displayName, setDisplayName] = useState('');
+  const [dateFormat, setDateFormat] = useState<DateFormatId>('US');
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    if (settings.data) setDisplayName(settings.data.displayName);
+    if (settings.data) {
+      setDisplayName(settings.data.displayName);
+      setDateFormat(settings.data.dateFormat);
+    }
   }, [settings.data]);
 
   if (settings.isLoading) return <Spinner label="Loading settings" />;
@@ -91,7 +98,7 @@ function AccountSection() {
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     setSaved(false);
-    update.mutate({ displayName }, { onSuccess: () => setSaved(true) });
+    update.mutate({ displayName, dateFormat }, { onSuccess: () => setSaved(true) });
   };
 
   return (
@@ -105,6 +112,18 @@ function AccountSection() {
           <Field label="Display name">
             {(id) => (
               <Input id={id} value={displayName} onChange={(e) => setDisplayName(e.target.value)} required maxLength={80} />
+            )}
+          </Field>
+          <Field
+            label="Date format"
+            hint="Applied to every date shown across the app, and to how you type dates into date fields."
+          >
+            {(id) => (
+              <Select id={id} value={dateFormat} onChange={(e) => setDateFormat(e.target.value as DateFormatId)}>
+                {DATE_FORMAT_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>{opt.label}</option>
+                ))}
+              </Select>
             )}
           </Field>
           {update.isError ? <ErrorNote message="Could not save settings." /> : null}
@@ -539,6 +558,7 @@ function LegacyWealthCard() {
   const legacy = useLegacyWealth();
   const setLegacy = useSetLegacyWealth();
   const deleteLegacy = useDeleteLegacyWealth();
+  const { format } = useDateFormat();
   const [date, setDate] = useState('');
   const [amount, setAmount] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -593,7 +613,7 @@ function LegacyWealthCard() {
         <ul className="mt-4 divide-y divide-ink-800 border-t border-ink-800">
           {legacy.data!.map((entry) => (
             <li key={entry.date} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-              <span className="text-ink-300">{entry.date}</span>
+              <span className="tabular text-ink-300">{format(entry.date)}</span>
               <span className={`tabular font-medium ${entry.netWorthMinor >= 0 ? 'text-gold-400' : 'text-loss-400'}`}>
                 {formatMinor(entry.netWorthMinor, currency)}
               </span>

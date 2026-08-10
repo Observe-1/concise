@@ -33,12 +33,20 @@ export type Cadence = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
 export type HistoryRange = '1M' | '3M' | '6M' | 'YTD' | '1Y' | '5Y' | '10Y' | '20Y' | 'ALL';
 export type ValuationSource = 'manual' | 'recurring' | 'market' | 'seed';
 
+/**
+ * Preferred date display format, applied to every date shown in the web app.
+ * US (MM/DD/YYYY) is the default, matching the default USD currency.
+ */
+export const DATE_FORMATS = ['US', 'GB', 'ISO', 'DE', 'JP', 'IN'] as const;
+export type DateFormatId = (typeof DATE_FORMATS)[number];
+
 export interface SessionUser {
   id: number;
   username: string;
   displayName: string;
   currency: string;
   birthYear: number | null;
+  dateFormat: DateFormatId;
 }
 
 export interface HoldingDto {
@@ -234,6 +242,7 @@ export interface SettingsDto {
   currency: string;
   /** Used for the age overlay on long-range charts; null disables it. */
   birthYear: number | null;
+  dateFormat: DateFormatId;
 }
 
 export interface ApiError {

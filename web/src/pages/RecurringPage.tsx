@@ -5,6 +5,7 @@ import {
 } from '../api/queries.js';
 import { Button, Card, EmptyState, ErrorNote, Field, Input, Modal, Select, Spinner } from '../components/ui.js';
 import { DatePicker } from '../components/DatePicker.js';
+import { useDateFormat } from '../hooks/useDateFormat.js';
 import { formatMinor, minorToInput, parseToMinor } from '../lib/money.js';
 
 const CADENCE_LABELS: Record<string, string> = {
@@ -15,6 +16,7 @@ export function RecurringPage() {
   const { data: me } = useMe();
   const recurring = useRecurring();
   const update = useUpdateRecurring();
+  const { format } = useDateFormat();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<RecurringDto | null>(null);
   const currency = me?.currency ?? 'USD';
@@ -51,8 +53,8 @@ export function RecurringPage() {
                     {r.name}
                   </span>
                   <span className="block truncate text-xs text-ink-400">
-                    {CADENCE_LABELS[r.cadence]} · {r.targetName} · next {r.nextRunOn}
-                    {r.endDate ? ` · ends ${r.endDate}` : ''}
+                    {CADENCE_LABELS[r.cadence]} · {r.targetName} · next {format(r.nextRunOn)}
+                    {r.endDate ? ` · ends ${format(r.endDate)}` : ''}
                   </span>
                 </button>
                 <span className={`tabular shrink-0 text-sm font-semibold ${signedAmount(r) >= 0 ? 'text-gain-400' : 'text-loss-400'}`}>

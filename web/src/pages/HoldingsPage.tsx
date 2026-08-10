@@ -14,6 +14,7 @@ import { CompositionPie } from '../components/PieCharts.js';
 import { Button, Card, ChangeBadge, EmptyState, ErrorNote, Field, Input, Modal, Select, Spinner } from '../components/ui.js';
 import { DatePicker } from '../components/DatePicker.js';
 import { useHistoricalView } from '../contexts/HistoricalView.js';
+import { useDateFormat } from '../hooks/useDateFormat.js';
 import { categoryDisplay, categoryLabel, type HoldingSide } from '../lib/categories.js';
 import { formatMinor, minorToInput, parseToMinor } from '../lib/money.js';
 
@@ -301,6 +302,7 @@ export function HoldingsPage({ kind }: { kind: HoldingKind }) {
   // "view as"; prediction mode projects every value forward instead. Both are
   // mutually exclusive states this page must reflect, not just the dashboard.
   const { asOf, predicting, range: predictRange, setRange: setPredictRange } = useHistoricalView();
+  const { format } = useDateFormat();
   const viewingPast = asOf !== null && !predicting;
   const readOnly = asOf !== null || predicting;
   const holdings = useHoldings(kind, asOf, predicting ? { range: predictRange } : undefined);
@@ -395,12 +397,12 @@ export function HoldingsPage({ kind }: { kind: HoldingKind }) {
 
       {viewingPast && (
         <p className="tabular text-xs font-medium uppercase tracking-wider text-loss-400">
-          Viewing as of {asOf} — read-only
+          Viewing as of {format(asOf)} — read-only
         </p>
       )}
       {predicting && (
         <p className="tabular text-xs font-medium uppercase tracking-wider text-gold-400">
-          {asOf ? `✨ Projected to ${asOf} — read-only` : '✨ Projected forward — read-only'}
+          {asOf ? `✨ Projected to ${format(asOf)} — read-only` : '✨ Projected forward — read-only'}
         </p>
       )}
 

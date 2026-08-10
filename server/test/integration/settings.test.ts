@@ -14,7 +14,9 @@ describe('settings API', () => {
 
   it('returns profile and preferences', async () => {
     const res = await agent.get('/api/settings');
-    expect(res.body).toEqual({ username: 'alice', displayName: 'alice', currency: 'USD', birthYear: null });
+    expect(res.body).toEqual({
+      username: 'alice', displayName: 'alice', currency: 'USD', birthYear: null, dateFormat: 'US',
+    });
   });
 
   it('sets, exposes and clears the birth year', async () => {
@@ -49,6 +51,22 @@ describe('settings API', () => {
   it('validates currency codes', async () => {
     await csrf(agent.patch('/api/settings')).send({ currency: 'POUNDS' }).expect(400);
     await csrf(agent.patch('/api/settings')).send({ currency: '12$' }).expect(400);
+  });
+
+  it('sets and exposes the date format', async () => {
+    const set = await csrf(agent.patch('/api/settings')).send({ dateFormat: 'GB' });
+    expect(set.body.dateFormat).toBe('GB');
+
+    const get = await agent.get('/api/settings');
+    expect(get.body.dateFormat).toBe('GB');
+
+    // flows into the session user, like currency and birth year
+    const me = await agent.get('/api/auth/me');
+    expect(me.body.user.dateFormat).toBe('GB');
+  });
+
+  it('rejects an unknown date format', async () => {
+    await csrf(agent.patch('/api/settings')).send({ dateFormat: 'XX' }).expect(400);
   });
 
   it('re-denominates stored values when the currency changes', async () => {
