@@ -13,12 +13,17 @@
   },
   "scripts": {
     "dev": "npm-run-all --parallel dev:server dev:web",
+    "predev:server": "node scripts/check-node-version.js",
     "dev:server": "npm run dev -w server",
     "dev:web": "npm run dev -w web",
+    "predb:migrate": "node scripts/check-node-version.js",
     "db:migrate": "npm run db:migrate -w server",
+    "predb:seed": "node scripts/check-node-version.js",
     "db:seed": "npm run db:seed -w server",
     "build": "npm run build -w server && npm run build -w web",
+    "prestart": "node scripts/check-node-version.js",
     "start": "npm run start -w server",
+    "pretest": "node scripts/check-node-version.js",
     "test": "npm run test -w server && npm run test -w web",
     "e2e": "npm run build -w web && npm run test -w e2e",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web"
