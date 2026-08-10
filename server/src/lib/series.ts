@@ -56,18 +56,29 @@ const isoOfDay = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 
  * samples of a continuous series: even correct time-even sampling can still
  * land a grid point next to (not on) one, in a densely-tracked era where the
  * very next real row carries a different value and would otherwise win the
- * grid slot. The remaining `max - kept.length` budget is spent resampling
- * everything else as usual.
+ * grid slot. They are added on top of a grid that is built over the whole
+ * series and budgeted to leave room for them, so preserving them costs a
+ * little local spacing accuracy around each one and nothing else.
  */
 export function downsample<T extends { date: string }>(points: T[], max: number, keep?: (p: T) => boolean): T[] {
-  if (points.length <= 1 || !keep) return resampleByTime(points, max);
-
-  const kept = points.filter(keep);
+  if (points.length <= 1) return points;
+  const kept = keep ? points.filter(keep) : [];
   if (kept.length >= max) return kept;
-  const rest = points.filter((p) => !keep(p));
-  const resampledRest = resampleByTime(rest, max - kept.length);
+
+  // The grid spans the WHOLE series, and every row is a candidate source for
+  // it — including the kept ones. Resampling only the non-kept rows would
+  // build the grid across just their own (possibly much narrower) span: a
+  // portfolio with yearly legacy points going back decades and daily rows for
+  // the last year would then spend the entire grid budget on that one year,
+  // leaving the decades before it with only their handful of legacy entries.
+  // On a category axis (equal width per entry, not per unit of time) that
+  // renders 20 years of history as a sliver and the last year as the whole
+  // chart — the very squashing this function exists to prevent.
+  const grid = resampleByTime(points, max - kept.length);
+  if (kept.length === 0) return grid;
+
   const keptDates = new Set(kept.map((p) => p.date));
-  const merged = [...kept, ...resampledRest.filter((p) => !keptDates.has(p.date))];
+  const merged = [...kept, ...grid.filter((p) => !keptDates.has(p.date))];
   merged.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   return merged;
 }

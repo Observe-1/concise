@@ -179,11 +179,43 @@ describe('downsample', () => {
 
     const out = downsample(points, 400, (p) => p.v === 'legacy');
 
-    expect(out.filter((p) => p.v === 'legacy')).toHaveLength(25);
+    // Assert on DATES, not on a count of rows carrying the marker value: grid
+    // points forward-fill from whichever row precedes them, so a relabelled
+    // copy of a kept row legitimately carries its value at a different date.
+    // Every kept row appearing at its OWN date is the actual contract.
     for (const day of legacyDays) {
       expect(out.some((p) => p.date === dense[day]!.date && p.v === 'legacy')).toBe(true);
     }
     expect(out.length).toBeLessThanOrEqual(400);
     expect([...out].every((p, i, arr) => i === 0 || p.date > arr[i - 1]!.date)).toBe(true);
+  });
+
+  // BUG-004: preserving the kept rows must not cost even spacing. Building the
+  // grid from only the NON-kept rows spans just their own era, so a portfolio
+  // with decades of yearly legacy points and one dense recent year spends the
+  // whole budget on that year — 94% of the timeline rendered in 5% of the
+  // chart's width on a category axis.
+  it('keeps every year the same width when sparse kept points sit beside a dense recent era', () => {
+    const legacy = Array.from({ length: 20 }, (_, i) => ({ date: `${2006 + i}-06-11`, v: 'legacy' }));
+    const dense = dailySeries('2025-06-11', 366).map((p) => ({ date: p.date, v: 'computed' }));
+    const points = [...legacy, ...dense];
+
+    const out = downsample(points, 400, (p) => p.v === 'legacy');
+
+    // The pre-tracking era is ~95% of the timeline, so it must get ~95% of the
+    // chart's entries — not the ~5% a per-era grid would have given it.
+    const widthShare = out.filter((p) => p.date < '2025-06-11').length / out.length;
+    expect(widthShare).toBeGreaterThan(0.9);
+
+    // Even spacing: no gap between adjacent output points is wildly larger
+    // than the median (a year-long jump next to daily points is the symptom).
+    const days = out.map((p) => Math.floor(Date.parse(`${p.date}T00:00:00Z`) / 86_400_000));
+    const gaps = days.slice(1).map((d, i) => d - days[i]!).sort((a, b) => a - b);
+    const median = gaps[Math.floor(gaps.length / 2)]!;
+    expect(gaps[gaps.length - 1]!).toBeLessThanOrEqual(median * 2);
+
+    // …and the kept points still all survive.
+    for (const l of legacy) expect(out.some((p) => p.date === l.date)).toBe(true);
+    expect(out.length).toBeLessThanOrEqual(400);
   });
 });
