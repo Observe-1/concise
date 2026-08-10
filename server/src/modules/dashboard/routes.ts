@@ -204,13 +204,13 @@ export function dashboardRoutes(ctx: AppContext): Router {
     // dataset, then the requested window is sliced out of it.
     const rows = ctx.db
       .prepare(
-        `SELECT snapshot_date AS date, assets_minor, liabilities_minor, net_worth_minor
+        `SELECT snapshot_date AS date, assets_minor, liabilities_minor, net_worth_minor, source
          FROM snapshots
          WHERE user_id = ?
          ORDER BY snapshot_date`,
       )
       .all(req.user!.id) as unknown as {
-        date: string; assets_minor: number; liabilities_minor: number; net_worth_minor: number;
+        date: string; assets_minor: number; liabilities_minor: number; net_worth_minor: number; source: string;
       }[];
     // Scale each side, then derive net worth as their difference, so the three
     // displayed figures always reconcile (rounding each independently could
@@ -221,7 +221,10 @@ export function dashboardRoutes(ctx: AppContext): Router {
     const netWorthReal = rows.map((_, i) => assetsReal[i]! - liabilitiesReal[i]!);
     const trend = computeTrend(netWorthReal, trendWindow);
 
-    const points: HistoryPointDto[] = [];
+    // Carries `source` through downsampling (legacy points must always
+    // survive it — see downsample's `keep` param), stripped before the
+    // response so the wire shape stays exactly HistoryPointDto.
+    const points: (HistoryPointDto & { source: string })[] = [];
     rows.forEach((r, i) => {
       if (start && r.date < start) return;
       points.push({
@@ -230,12 +233,14 @@ export function dashboardRoutes(ctx: AppContext): Router {
         liabilitiesMinor: liabilitiesReal[i]!,
         netWorthMinor: netWorthReal[i]!,
         trendMinor: trend[i]!,
+        source: r.source,
       });
     });
     const dto: HistoryDto = {
       range: range as HistoryRange,
       trendWindow,
-      points: downsample(points, MAX_GRAPH_POINTS),
+      points: downsample(points, MAX_GRAPH_POINTS, (p) => p.source === 'legacy')
+        .map(({ source: _source, ...p }) => p),
     };
     res.json(dto);
   });
