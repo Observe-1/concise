@@ -5,6 +5,7 @@ import {
 } from '../api/queries.js';
 import { Button, Card, ErrorNote, Field, Input, Modal, Select, Spinner } from './ui.js';
 import { DatePicker } from './DatePicker.js';
+import { useDateFormat } from '../hooks/useDateFormat.js';
 import { categoryDisplay } from '../lib/categories.js';
 import { formatMinor, minorToInput, parseToMinor } from '../lib/money.js';
 
@@ -35,10 +36,11 @@ export function HistoryEntries() {
   const [hideAuto, setHideAuto] = useState(false);
   const deleteEntry = useDeleteHistoryEntry();
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const { format } = useDateFormat();
   const currency = me?.currency ?? 'USD';
 
   const onDelete = (entry: HistoryEntryDto) => {
-    if (!window.confirm(`Delete the ${entry.recordedAt.slice(0, 10)} entry for "${entry.holdingName}"?`)) return;
+    if (!window.confirm(`Delete the ${format(entry.recordedAt)} entry for "${entry.holdingName}"?`)) return;
     setDeleteError(null);
     deleteEntry.mutate(
       { side: entry.side, id: entry.id },
@@ -104,11 +106,11 @@ export function HistoryEntries() {
                   type="button"
                   onClick={() => setEditing(entry)}
                   className="min-w-0 flex-1 text-left hover:text-gold-400"
-                  aria-label={`Edit ${entry.holdingName} entry of ${entry.recordedAt.slice(0, 10)}`}
+                  aria-label={`Edit ${entry.holdingName} entry of ${format(entry.recordedAt)}`}
                 >
                   <span className="block truncate text-ink-100">{entry.holdingName}</span>
-                  <span className="block text-xs text-ink-400">
-                    {entry.recordedAt.slice(0, 10)} · {SOURCE_LABELS[entry.source] ?? entry.source}
+                  <span className="tabular block text-xs text-ink-400">
+                    {format(entry.recordedAt)} · {SOURCE_LABELS[entry.source] ?? entry.source}
                     {isAuto(entry) && (
                       <span className="ml-1.5 rounded bg-gold-500/15 px-1.5 py-px text-[10px] font-medium uppercase tracking-wider text-gold-400">
                         Auto
@@ -121,7 +123,7 @@ export function HistoryEntries() {
                 </span>
                 <Button
                   variant="subtle"
-                  aria-label={`Delete ${entry.holdingName} entry of ${entry.recordedAt.slice(0, 10)}`}
+                  aria-label={`Delete ${entry.holdingName} entry of ${format(entry.recordedAt)}`}
                   onClick={() => onDelete(entry)}
                   disabled={deleteEntry.isPending}
                 >

@@ -7,16 +7,16 @@ import type { GoalDto, HistoryPointDto, HistoryRange } from '@api';
 import { ageMarkers, type AgeMarker } from '../lib/ageMarkers.js';
 import { goalMarkers, type GoalMarker } from '../lib/goalMarkers.js';
 import { expandSinglePoint } from '../lib/flatline.js';
+import { useDateFormat } from '../hooks/useDateFormat.js';
 import { formatMinor, formatMinorCompact } from '../lib/money.js';
 
 export const RANGES: HistoryRange[] = ['1M', '3M', '6M', 'YTD', '1Y', '5Y', '10Y', '20Y', 'ALL'];
 
-const dateLabel = (iso: string, long = false) =>
+/** Short axis-tick label, e.g. "Jan 26" — a month name plus a 2-digit year,
+ *  so it never needs the user's day-order date format to stay unambiguous. */
+const dateLabel = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, {
-    timeZone: 'UTC',
-    day: long ? 'numeric' : undefined,
-    month: 'short',
-    year: long ? 'numeric' : '2-digit',
+    timeZone: 'UTC', month: 'short', year: '2-digit',
   });
 
 export function RangePicker({
@@ -103,6 +103,7 @@ export function NetWorthChart({
   points, currency, range, birthYear, height = 240, asOf, scrubber, nowLine, showTrend = true,
   valueLabel, goals,
 }: ChartProps) {
+  const { formatLong } = useDateFormat();
   // A single point in the window is duplicated into a flat full-width series
   // so it draws as the normal gold line rather than a lone dot.
   const data = useMemo(
@@ -211,10 +212,10 @@ export function NetWorthChart({
       const { goal } = marker;
       const achievedX = achievedByGoal.get(goal.id);
       const etaPoint = achievedX ? data.find((p) => p.date === achievedX) : undefined;
-      panels.set(key, buildGoalPanel(goal, todayPoint, etaPoint, achievedX ?? null, currency));
+      panels.set(key, buildGoalPanel(goal, todayPoint, etaPoint, achievedX ?? null, currency, formatLong));
     }
     return panels;
-  }, [data, goalLines, nowMarker, currency]);
+  }, [data, goalLines, nowMarker, currency, formatLong]);
   const hoveredPanel = hoveredFlag ? flagPanels.get(hoveredFlag.id) : undefined;
   // Goal labels that would overlap a neighbour (or the Now flag) collapse to a
   // small icon until hovered. Pixel positions are estimated from each marker's
@@ -272,7 +273,7 @@ export function NetWorthChart({
     return i;
   }, [data, scrubber?.asOf]);
   const onScrub = (i: number) => scrubber!.setAsOf(i >= data.length - 1 ? null : data[i]!.date);
-  const scrubberDateLabel = showScrubber ? dateLabel(data[scrubberIdx]!.date, true) : undefined;
+  const scrubberDateLabel = showScrubber ? formatLong(data[scrubberIdx]!.date) : undefined;
 
   if (data.length === 0) {
     return (
@@ -559,6 +560,7 @@ function portfolioRows(point: HistoryPointDto, currency: string, goalPct?: numbe
 function buildGoalPanel(
   goal: GoalDto, todayPoint: HistoryPointDto | undefined,
   etaPoint: HistoryPointDto | undefined, etaDate: string | null, currency: string,
+  formatLong: (iso: string) => string,
 ): FlagPanel {
   const todayPct = clampPct(goal.progressPct);
   const predictedPct = goal.goalType === 'liability_payoff'
@@ -568,10 +570,10 @@ function buildGoalPanel(
   if (todayPoint) sections.push({ heading: 'As of today', rows: portfolioRows(todayPoint, currency, todayPct) });
   if (etaPoint && etaDate) {
     sections.push({
-      heading: 'Currently predicted', sub: dateLabel(etaDate, true), rows: portfolioRows(etaPoint, currency, predictedPct),
+      heading: 'Currently predicted', sub: formatLong(etaDate), rows: portfolioRows(etaPoint, currency, predictedPct),
     });
   }
-  const footnote = goal.targetDate ? `at time of goal deadline · ${dateLabel(goal.targetDate, true)}` : undefined;
+  const footnote = goal.targetDate ? `at time of goal deadline · ${formatLong(goal.targetDate)}` : undefined;
   return { title: goal.name, sections, footnote };
 }
 
@@ -770,11 +772,12 @@ interface TooltipProps {
 }
 
 function ChartTooltip({ active, payload, currency, valueLabel, suppressRef }: TooltipProps) {
+  const { formatLong } = useDateFormat();
   if (suppressRef?.current || !active || !payload?.length) return null;
   const p = payload[0]!.payload;
   return (
     <div className="rounded-xl border border-ink-700 bg-ink-950/95 px-3 py-2 text-xs shadow-xl">
-      <p className="mb-1 font-medium text-ink-300">{dateLabel(p.date, true)}</p>
+      <p className="mb-1 font-medium text-ink-300">{formatLong(p.date)}</p>
       {valueLabel ? (
         <p className="tabular font-semibold text-gold-400">
           {valueLabel} {formatMinor(p.netWorthMinor, currency)}

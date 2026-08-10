@@ -5,12 +5,15 @@ import {
 } from '../api/queries.js';
 import { Button, Card, ErrorNote, Field, Input, Modal, Select, Spinner, SuccessNote } from './ui.js';
 import { DatePicker } from './DatePicker.js';
+import { useDateFormat } from '../hooks/useDateFormat.js';
 import { formatMinor, minorToInput, parseToMinor } from '../lib/money.js';
+
+type FormatDate = (iso: string | null | undefined) => string;
 
 /** Secondary line under a goal's name: progress framed against the target
  *  (net worth) or what remains of the original balance (payoff). */
-function progressLine(goal: GoalDto, currency: string): string {
-  const eta = goal.etaISO ? ` · on track for ${goal.etaISO}` : ' · not on track';
+function progressLine(goal: GoalDto, currency: string, formatDate: FormatDate): string {
+  const eta = goal.etaISO ? ` · on track for ${formatDate(goal.etaISO)}` : ' · not on track';
   if (goal.goalType === 'liability_payoff') {
     return `${formatMinor(goal.currentMinor, currency)} remaining of ${formatMinor(goal.baselineMinor!, currency)}${eta}`;
   }
@@ -19,12 +22,13 @@ function progressLine(goal: GoalDto, currency: string): string {
 
 /** Rough "save/pay this much per month" line, shown when a target date makes
  *  one computable — omitted entirely (returns null) otherwise. */
-function fundingLine(goal: GoalDto, currency: string): string | null {
+function fundingLine(goal: GoalDto, currency: string, formatDate: FormatDate): string | null {
   if (goal.suggestedMonthlyMinor == null) return null;
   const amount = formatMinor(goal.suggestedMonthlyMinor, currency);
+  const by = formatDate(goal.targetDate);
   return goal.goalType === 'liability_payoff'
-    ? `Pay an extra ${amount}/mo to clear this by ${goal.targetDate}`
-    : `Save ${amount}/mo to reach this by ${goal.targetDate}`;
+    ? `Pay an extra ${amount}/mo to clear this by ${by}`
+    : `Save ${amount}/mo to reach this by ${by}`;
 }
 
 /** Tomorrow, as a YYYY-MM-DD string — matches RecurringPage.tsx's own
@@ -41,6 +45,7 @@ export function GoalsSection() {
   const { data: me } = useMe();
   const goals = useGoals();
   const deleteGoal = useDeleteGoal();
+  const { format } = useDateFormat();
   const [editing, setEditing] = useState<GoalDto | 'new' | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const currency = me?.currency ?? 'USD';
@@ -79,7 +84,7 @@ export function GoalsSection() {
                   className="min-w-0 flex-1 text-left hover:text-gold-400"
                 >
                   <span className="block truncate text-sm font-medium text-ink-100">{goal.name}</span>
-                  <span className="block break-words text-xs text-ink-400">{progressLine(goal, currency)}</span>
+                  <span className="block break-words text-xs text-ink-400">{progressLine(goal, currency, format)}</span>
                 </button>
                 <Button
                   variant="subtle"
@@ -96,8 +101,8 @@ export function GoalsSection() {
                   style={{ width: `${Math.min(100, Math.max(0, goal.progressPct))}%` }}
                 />
               </div>
-              {fundingLine(goal, currency) && (
-                <p className="mt-2 break-words text-xs text-ink-400">{fundingLine(goal, currency)}</p>
+              {fundingLine(goal, currency, format) && (
+                <p className="mt-2 break-words text-xs text-ink-400">{fundingLine(goal, currency, format)}</p>
               )}
               {goal.goalType === 'liability_payoff' && goal.suggestedMonthlyMinor != null && (
                 <AutomatePayoffButton goal={goal} />

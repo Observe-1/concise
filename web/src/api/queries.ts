@@ -3,7 +3,7 @@ import {
 } from '@tanstack/react-query';
 import type {
   BackupOverviewDto, BackupRunResultDto, BackupSettingsDto, CombinedSummaryDto, CompareDto,
-  DashboardChangesDto, DashboardSummaryDto, GoalDto, HistoryDto, HistoryEntryDto, HistoryRange,
+  DashboardChangesDto, DashboardSummaryDto, DateFormatId, GoalDto, HistoryDto, HistoryEntryDto, HistoryRange,
   HoldingChangeDto, HoldingCompositionDto, HoldingDetailDto, HoldingDto, HouseholdStatusDto, LegacySnapshotDto,
   PredictionDto, PropertyCountryDto,
   RecurringDto, SessionUser, SettingsDto, SymbolLookupDto, ValuationMode,
@@ -463,7 +463,9 @@ export function useSettings() {
 export function useUpdateSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (patch: { displayName?: string; currency?: string; birthYear?: number | null }) =>
+    mutationFn: (patch: {
+      displayName?: string; currency?: string; birthYear?: number | null; dateFormat?: DateFormatId;
+    }) =>
       api<SettingsDto>('/api/settings', { method: 'PATCH', body: patch }),
     onSuccess: () => {
       void qc.invalidateQueries();

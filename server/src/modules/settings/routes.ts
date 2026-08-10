@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { AppContext } from '../../context.js';
-import type { SettingsDto } from '../../types/api.js';
+import { DATE_FORMATS, type SettingsDto } from '../../types/api.js';
 import { withTransaction } from '../../db/connection.js';
 import { audit } from '../../lib/audit.js';
 import { convertMinor } from '../../lib/fx.js';
@@ -15,6 +15,7 @@ const updateSchema = z.object({
   displayName: z.string().trim().min(1).max(80).optional(),
   currency: z.string().trim().length(3).regex(/^[A-Za-z]{3}$/, 'Expected ISO 4217 code').optional(),
   birthYear: z.number().int().min(1900).max(2100).nullable().optional(),
+  dateFormat: z.enum(DATE_FORMATS).optional(),
 });
 
 /**
@@ -82,15 +83,20 @@ async function changeCurrency(ctx: AppContext, userId: number, next: string): Pr
 function getSettings(ctx: AppContext, userId: number): SettingsDto {
   const row = ctx.db
     .prepare(
-      `SELECT u.username, u.display_name, COALESCE(s.currency, 'USD') AS currency, s.birth_year
+      `SELECT u.username, u.display_name, COALESCE(s.currency, 'USD') AS currency, s.birth_year,
+              COALESCE(s.date_format, 'US') AS date_format
        FROM users u LEFT JOIN settings s ON s.user_id = u.id WHERE u.id = ?`,
     )
-    .get(userId) as { username: string; display_name: string; currency: string; birth_year: number | null };
+    .get(userId) as {
+      username: string; display_name: string; currency: string; birth_year: number | null;
+      date_format: SettingsDto['dateFormat'];
+    };
   return {
     username: row.username,
     displayName: row.display_name,
     currency: row.currency,
     birthYear: row.birth_year ?? null,
+    dateFormat: row.date_format,
   };
 }
 
@@ -117,6 +123,14 @@ export function settingsRoutes(ctx: AppContext): Router {
            ON CONFLICT (user_id) DO UPDATE SET birth_year = excluded.birth_year`,
         )
         .run(userId, patch.birthYear);
+    }
+    if (patch.dateFormat !== undefined) {
+      ctx.db
+        .prepare(
+          `INSERT INTO settings (user_id, date_format) VALUES (?, ?)
+           ON CONFLICT (user_id) DO UPDATE SET date_format = excluded.date_format`,
+        )
+        .run(userId, patch.dateFormat);
     }
     audit(ctx.db, { userId, action: 'settings.update', detail: patch, ip: req.ip });
     res.json(getSettings(ctx, userId));

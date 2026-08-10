@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../src/App.js';
-import { mockFetch, renderWithProviders } from './helpers.js';
+import { mockFetch, renderWithProviders, typeDate } from './helpers.js';
 
 const demoUser = { id: 1, username: 'demo', displayName: 'Demo User', currency: 'USD', birthYear: null };
 
@@ -133,7 +133,7 @@ describe('recurring page', () => {
       ]);
       renderWithProviders(<App />, { route: '/recurring' });
 
-      expect(await screen.findByText(/next 2026-07-01 · ends 2026-12-01/)).toBeInTheDocument();
+      expect(await screen.findByText(/next 07\/01\/2026 · ends 12\/01\/2026/)).toBeInTheDocument();
     });
 
     it('omits the ends-date text when there is none', async () => {
@@ -163,7 +163,7 @@ describe('recurring page', () => {
       await user.selectOptions(await within(dialog).findByLabelText(/^asset$/i), '4');
       await user.selectOptions(within(dialog).getByLabelText(/amount type/i), 'percent');
       await user.type(within(dialog).getByLabelText(/percent/i), '0.5');
-      fireEvent.change(within(dialog).getByLabelText(/end date/i), { target: { value: '2026-12-01' } });
+      await typeDate(user, within(dialog).getByLabelText(/end date/i), '2026-12-01');
       await user.click(within(dialog).getByRole('button', { name: /add schedule/i }));
 
       await waitFor(() => {
@@ -187,8 +187,8 @@ describe('recurring page', () => {
       await user.type(within(dialog).getByLabelText(/^name$/i), 'X');
       await user.selectOptions(await within(dialog).findByLabelText(/^asset$/i), '4');
       await user.type(within(dialog).getByLabelText(/^amount$/i), '10');
-      fireEvent.change(within(dialog).getByLabelText(/next run/i), { target: { value: '2026-12-01' } });
-      fireEvent.change(within(dialog).getByLabelText(/end date/i), { target: { value: '2026-06-01' } });
+      await typeDate(user, within(dialog).getByLabelText(/next run/i), '2026-12-01');
+      await typeDate(user, within(dialog).getByLabelText(/end date/i), '2026-06-01');
       await user.click(within(dialog).getByRole('button', { name: /add schedule/i }));
 
       expect(await screen.findByText(/end date cannot be before/i)).toBeInTheDocument();

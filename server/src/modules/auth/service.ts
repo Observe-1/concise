@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { AppContext } from '../../context.js';
-import type { SessionUser } from '../../types/api.js';
+import type { DateFormatId, SessionUser } from '../../types/api.js';
 import { hashPassword, verifyPassword } from '../../lib/passwords.js';
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -19,13 +19,14 @@ export function login(ctx: AppContext, username: string, password: string): Logi
   const row = ctx.db
     .prepare(
       `SELECT u.id, u.username, u.password_hash, u.display_name,
-              COALESCE(s.currency, 'USD') AS currency, s.birth_year
+              COALESCE(s.currency, 'USD') AS currency, s.birth_year,
+              COALESCE(s.date_format, 'US') AS date_format
        FROM users u LEFT JOIN settings s ON s.user_id = u.id
        WHERE u.username = ?`,
     )
     .get(username.toLowerCase()) as
     | { id: number; username: string; password_hash: string; display_name: string;
-        currency: string; birth_year: number | null }
+        currency: string; birth_year: number | null; date_format: DateFormatId }
     | undefined;
   if (!verifyPassword(password, row?.password_hash ?? DUMMY_HASH) || !row) return null;
 
@@ -39,7 +40,7 @@ export function login(ctx: AppContext, username: string, password: string): Logi
     expiresAt,
     user: {
       id: row.id, username: row.username, displayName: row.display_name,
-      currency: row.currency, birthYear: row.birth_year ?? null,
+      currency: row.currency, birthYear: row.birth_year ?? null, dateFormat: row.date_format,
     },
   };
 }
@@ -79,7 +80,8 @@ export function resolveSession(ctx: AppContext, token: string): SessionUser | nu
   const row = ctx.db
     .prepare(
       `SELECT s.id AS session_id, s.expires_at, u.id, u.username, u.display_name,
-              COALESCE(st.currency, 'USD') AS currency, st.birth_year
+              COALESCE(st.currency, 'USD') AS currency, st.birth_year,
+              COALESCE(st.date_format, 'US') AS date_format
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        LEFT JOIN settings st ON st.user_id = u.id
@@ -87,7 +89,7 @@ export function resolveSession(ctx: AppContext, token: string): SessionUser | nu
     )
     .get(hashToken(token), nowIso) as
     | { session_id: number; expires_at: string; id: number; username: string; display_name: string;
-        currency: string; birth_year: number | null }
+        currency: string; birth_year: number | null; date_format: DateFormatId }
     | undefined;
   if (!row) return null;
 
@@ -100,7 +102,7 @@ export function resolveSession(ctx: AppContext, token: string): SessionUser | nu
   }
   return {
     id: row.id, username: row.username, displayName: row.display_name,
-    currency: row.currency, birthYear: row.birth_year ?? null,
+    currency: row.currency, birthYear: row.birth_year ?? null, dateFormat: row.date_format,
   };
 }
 

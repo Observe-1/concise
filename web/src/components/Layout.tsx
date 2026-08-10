@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useHistoricalView } from '../contexts/HistoricalView.js';
+import { useDateFormat } from '../hooks/useDateFormat.js';
 
 const navItems = [
   { to: '/', label: 'Home', icon: HomeIcon },
@@ -15,6 +16,7 @@ const mobileNavItems = [navItems[1]!, navItems[2]!, navItems[0]!, navItems[3]!, 
 
 export function Layout() {
   const { asOf, setAsOf } = useHistoricalView();
+  const { format } = useDateFormat();
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col md:flex-row">
       {/* "View as" mode: a subtle red accent frames every page, and a floating
@@ -31,7 +33,7 @@ export function Layout() {
           onClick={() => setAsOf(null)}
           className="tabular fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-50 rounded-full bg-loss-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-loss-500/30 transition-colors hover:bg-loss-400 md:bottom-6"
         >
-          ⟲ Exit view as · {asOf}
+          ⟲ Exit view as · {format(asOf)}
         </button>
       )}
       {/* Desktop rail */}

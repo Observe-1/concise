@@ -48,7 +48,7 @@ describe('goals on the dashboard', () => {
     renderWithProviders(<App />, { route: '/' });
 
     expect(await screen.findByText('Emergency fund')).toBeInTheDocument();
-    expect(screen.getByText(/on track for 2027-01-01/i)).toBeInTheDocument();
+    expect(screen.getByText(/on track for 01\/01\/2027/i)).toBeInTheDocument();
   });
 });
 
@@ -153,7 +153,7 @@ describe('goal funding suggestion', () => {
     ]);
     renderWithProviders(<App />, { route: '/' });
 
-    expect(await screen.findByText(/save US\$1,500\.00\/mo to reach this by 2027-01-01/i)).toBeInTheDocument();
+    expect(await screen.findByText(/save US\$1,500\.00\/mo to reach this by 01\/01\/2027/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /automate this payment/i })).not.toBeInTheDocument();
   });
 
@@ -164,7 +164,7 @@ describe('goal funding suggestion', () => {
     ]);
     renderWithProviders(<App />, { route: '/settings/goals' });
 
-    expect(await screen.findByText(/pay an extra US\$500\.00\/mo to clear this by 2027-06-01/i)).toBeInTheDocument();
+    expect(await screen.findByText(/pay an extra US\$500\.00\/mo to clear this by 06\/01\/2027/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /automate this payment/i })).toBeInTheDocument();
   });
 
@@ -177,7 +177,7 @@ describe('goal funding suggestion', () => {
     ]);
     renderWithProviders(<App />, { route: '/' });
 
-    expect(await screen.findByText(/pay an extra US\$500\.00\/mo to clear this by 2027-06-01/i)).toBeInTheDocument();
+    expect(await screen.findByText(/pay an extra US\$500\.00\/mo to clear this by 06\/01\/2027/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /automate this payment/i })).not.toBeInTheDocument();
   });
 

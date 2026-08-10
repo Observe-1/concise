@@ -247,7 +247,7 @@ describe('dashboard', () => {
     // Scrub to the interior future point — pins a future "view as" date.
     const scrubber = await screen.findByRole('slider', { name: /view as date/i });
     fireEvent.change(scrubber, { target: { value: '2' } });
-    expect(await screen.findByRole('button', { name: /exit view as/i })).toHaveTextContent('2026-09-01');
+    expect(await screen.findByRole('button', { name: /exit view as/i })).toHaveTextContent('09/01/2026');
     expect(sessionStorage.getItem('concise.historicalAsOf')).toBe('2026-09-01');
 
     // Exiting prediction must clear it — a future date means nothing once the

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../src/App.js';
-import { mockFetch, renderWithProviders } from './helpers.js';
+import { mockFetch, renderWithProviders, typeDate } from './helpers.js';
 
 const demoUser = { id: 1, username: 'demo', displayName: 'Demo User', currency: 'USD', birthYear: null };
 
@@ -324,7 +324,7 @@ describe('assets page', () => {
     const manufacture = await screen.findByLabelText(/manufacture date/i);
     await user.type(screen.getByLabelText(/^name$/i), 'Car');
     await user.type(screen.getByLabelText(/^value$/i), '20000');
-    fireEvent.change(manufacture, { target: { value: '2023-06-11' } });
+    await typeDate(user, manufacture, '2023-06-11');
     await user.click(screen.getByRole('button', { name: /^add$/i }));
 
     await waitFor(() => {
@@ -510,7 +510,7 @@ describe('assets page', () => {
 
     // The present-day field is hidden until a backdate is chosen.
     expect(screen.queryByLabelText(/present-day value/i)).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/backdate/i), { target: { value: '2020-01-01' } });
+    await typeDate(user, screen.getByLabelText(/backdate/i), '2020-01-01');
     await user.type(await screen.findByLabelText(/present-day value/i), '12000');
     await user.click(screen.getByRole('button', { name: /^add$/i }));
 

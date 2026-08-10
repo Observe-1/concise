@@ -1,18 +1,22 @@
 import type { GoalDto } from '@api';
 import { Link } from 'react-router-dom';
 import { useGoals, useMe } from '../api/queries.js';
+import { useDateFormat } from '../hooks/useDateFormat.js';
 import { Card } from './ui.js';
 import { formatMinor } from '../lib/money.js';
 
 /** Rough "save/pay this much per month" line — null when no target date
  *  makes one computable. Informational only; the action to automate a
  *  payoff goal's payment lives in Settings → Goals (GoalsSection), not here. */
-function fundingLine(goal: GoalDto, currency: string): string | null {
+function fundingLine(
+  goal: GoalDto, currency: string, formatDate: (iso: string | null | undefined) => string,
+): string | null {
   if (goal.suggestedMonthlyMinor == null) return null;
   const amount = formatMinor(goal.suggestedMonthlyMinor, currency);
+  const by = formatDate(goal.targetDate);
   return goal.goalType === 'liability_payoff'
-    ? `Pay an extra ${amount}/mo to clear this by ${goal.targetDate}`
-    : `Save ${amount}/mo to reach this by ${goal.targetDate}`;
+    ? `Pay an extra ${amount}/mo to clear this by ${by}`
+    : `Save ${amount}/mo to reach this by ${by}`;
 }
 
 /** Read-only progress bars for the dashboard. Hidden entirely when the user
@@ -20,6 +24,7 @@ function fundingLine(goal: GoalDto, currency: string): string | null {
 export function GoalsCard() {
   const { data: me } = useMe();
   const goals = useGoals();
+  const { format } = useDateFormat();
   const currency = me?.currency ?? 'USD';
 
   if (!goals.data || goals.data.length === 0) return null;
@@ -48,10 +53,12 @@ export function GoalsCard() {
               />
             </div>
             <span className="mt-1 block break-words text-[11px] text-ink-600">
-              {goal.etaISO ? `On track for ${goal.etaISO}` : 'Not on track at the current rate'}
+              {goal.etaISO ? `On track for ${format(goal.etaISO)}` : 'Not on track at the current rate'}
             </span>
-            {fundingLine(goal, currency) && (
-              <span className="mt-0.5 block break-words text-[11px] text-ink-600">{fundingLine(goal, currency)}</span>
+            {fundingLine(goal, currency, format) && (
+              <span className="mt-0.5 block break-words text-[11px] text-ink-600">
+                {fundingLine(goal, currency, format)}
+              </span>
             )}
           </li>
         ))}

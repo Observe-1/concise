@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../src/App.js';
-import { mockFetch, renderWithProviders } from './helpers.js';
+import { mockFetch, renderWithProviders, typeDate } from './helpers.js';
 
 const demoUser = { id: 1, username: 'demo', displayName: 'Demo User', currency: 'USD', birthYear: null };
 const settings = { username: 'demo', displayName: 'Demo User', currency: 'USD', birthYear: null };
@@ -92,10 +92,10 @@ describe('settings history features', () => {
     const calls = mountSettings();
     renderWithProviders(<App />, { route: '/settings/history' });
 
-    expect(await screen.findByText('2015-03-01')).toBeInTheDocument();
+    expect(await screen.findByText('03/01/2015')).toBeInTheDocument();
 
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/^date$/i), '2018-07-01');
+    await typeDate(user, screen.getByLabelText(/^date$/i), '2018-07-01');
     await user.type(screen.getByLabelText(/net worth/i), '-2500');
     await user.click(screen.getByRole('button', { name: /add point/i }));
 
@@ -110,7 +110,7 @@ describe('settings history features', () => {
     renderWithProviders(<App />, { route: '/settings/history' });
 
     expect(await screen.findByText('Savings')).toBeInTheDocument();
-    expect(screen.getByText(/2026-06-01/)).toBeInTheDocument();
+    expect(screen.getByText(/06\/01\/2026/)).toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /edit savings entry/i }));

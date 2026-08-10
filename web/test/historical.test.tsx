@@ -45,7 +45,7 @@ describe('view-as mode', () => {
 
     // floating reset button + red accent appear, summary refetches as-of
     expect(await screen.findByRole('button', { name: /exit view as/i }))
-      .toHaveTextContent('2026-05-01');
+      .toHaveTextContent('05/01/2026');
     await waitFor(() => {
       expect(calls.some((c) => c.url.includes('/api/dashboard/summary?asOf=2026-05-01'))).toBe(true);
     });
@@ -70,7 +70,7 @@ describe('view-as mode', () => {
     const user = userEvent.setup();
     await user.click(screen.getAllByRole('link', { name: /assets/i })[0]!);
 
-    expect(await screen.findByText(/viewing as of 2026-05-01/i)).toBeInTheDocument();
+    expect(await screen.findByText(/viewing as of 05\/01\/2026/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /exit view as/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add asset/i })).not.toBeInTheDocument();
     await waitFor(() => {
