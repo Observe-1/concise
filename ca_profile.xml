@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<!-- Community Applications repository profile. -->
+<CommunityApplications>
+  <Profile>
+    Concise is a minimalist, self-hosted personal finance and net-worth tracker, maintained by Observe-1. Track assets and liabilities, watch net worth over time, automate recurring financial movements, and keep market-valued holdings up to date. One small Node.js process serves both the web UI and the REST API; all state is a single SQLite file with validated automatic backups, so there is no external database to run. This repository contains the Concise application source, the Dockerfile that produces the published image, and the Unraid container template. Report issues or ask for help on the GitHub issue tracker.
+  </Profile>
+  <Icon>https://raw.githubusercontent.com/Observe-1/concise/main/web/public/apple-touch-icon.png</Icon>
+  <WebPage>https://github.com/Observe-1/concise</WebPage>
+  <Forum>https://forums.unraid.net/topic/200184-support-concise-docker-container-net-worth-tracker/</Forum>
+</CommunityApplications>

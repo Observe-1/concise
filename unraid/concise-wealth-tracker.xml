@@ -7,20 +7,20 @@
   <MyIP/>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
-  <Support/>
-  <Project/>
+  <Support>https://forums.unraid.net/topic/200184-support-concise-docker-container-net-worth-tracker/</Support>
+  <Project>https://github.com/Observe-1/concise</Project>
   <Overview>Concise is a minimalist, self-hosted personal finance / net-worth tracker. One small Node.js process serves BOTH the web UI and the REST API from a single internal port — 3000 inside the container (there is no separate API port; the UI calls /api on the same port). Map a host port to container 3000 with "WebUI Port" below. All state is a single SQLite file; validated backups are written to the mapped backup directory. Set PUID/PGID to the user that owns your appdata share (Unraid: 99 / 100). Access over plain HTTP on your LAN requires COOKIE_SECURE=false (the template default); set it to true only when serving Concise behind an HTTPS reverse proxy.</Overview>
+  <Description>Minimalist self-hosted personal finance / net-worth tracker (SQLite, no external database). The container listens on a single internal port, 3000, which serves both the web UI and the /api REST API (no separate API port) — publish it via "WebUI Port". The SQLite database lives on /data; validated backups are written to a separate, customisable "Backup Directory" mapping (defaults to a backups folder under appdata). Map both to your appdata share and set PUID/PGID to that share's owner.</Description>
   <Category>Productivity:</Category>
   <WebUI>http://[IP]:[PORT:3000]/</WebUI>
-  <TemplateURL/>
-  <Icon/>
+  <TemplateURL>https://raw.githubusercontent.com/Observe-1/concise/main/unraid/concise-wealth-tracker.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/Observe-1/concise/main/web/public/apple-touch-icon.png</Icon>
   <ExtraParams>--init</ExtraParams>
   <PostArgs/>
   <CPUset/>
   <DateInstalled/>
   <DonateText/>
   <DonateLink/>
-  <Description>Minimalist self-hosted personal finance / net-worth tracker (SQLite, no external database). The container listens on a single internal port, 3000, which serves both the web UI and the /api REST API (no separate API port) — publish it via "WebUI Port". The SQLite database lives on /data; validated backups are written to a separate, customisable "Backup Directory" mapping (defaults to a backups folder under appdata). Map both to your appdata share and set PUID/PGID to that share's owner.</Description>
   <Networking>
     <Mode>bridge</Mode>
     <Publish>
@@ -44,26 +44,10 @@
     </Volume>
   </Data>
   <Environment>
-    <Variable>
-      <Value>99</Value>
-      <Name>PUID</Name>
-      <Mode/>
-    </Variable>
-    <Variable>
-      <Value>100</Value>
-      <Name>PGID</Name>
-      <Mode/>
-    </Variable>
-    <Variable>
-      <Value>false</Value>
-      <Name>COOKIE_SECURE</Name>
-      <Mode/>
-    </Variable>
-    <Variable>
-      <Value>/backups</Value>
-      <Name>BACKUP_DIR</Name>
-      <Mode/>
-    </Variable>
+    <Variable><Value>99</Value><Name>PUID</Name><Mode/></Variable>
+    <Variable><Value>100</Value><Name>PGID</Name><Mode/></Variable>
+    <Variable><Value>false</Value><Name>COOKIE_SECURE</Name><Mode/></Variable>
+    <Variable><Value>/backups</Value><Name>BACKUP_DIR</Name><Mode/></Variable>
   </Environment>
 
   <!-- Visible (basic) settings -->
@@ -75,7 +59,7 @@
   <Config Name="COOKIE_SECURE" Target="COOKIE_SECURE" Default="false" Mode="" Description="Send session cookies only over HTTPS. Leave 'false' for plain-HTTP LAN access (e.g. http://tower:3000) or login will silently fail. Set 'true' ONLY when Concise is behind an HTTPS reverse proxy." Type="Variable" Display="always" Required="true" Mask="false">false</Config>
 
   <!-- Advanced settings -->
-  <Config Name="BACKUP_DIR" Target="BACKUP_DIR" Default="/backups" Mode="" Description="Container path Concise writes backups to. Leave this as /backups — it must match the container side of the 'Backup Directory' volume above; change the HOST folder there to relocate backups, not this. (If left unset, Concise falls back to a backups/ folder beside the database.)" Type="Variable" Display="advanced" Required="false" Mask="false">/backups</Config>
+  <Config Name="BACKUP_DIR" Target="BACKUP_DIR" Default="/backups" Mode="" Description="Container path Concise writes backups to. Leave this as /backups — it must match the container side of the 'Backup Directory' volume above; change the HOST folder there to relocate backups, not this." Type="Variable" Display="advanced" Required="false" Mask="false">/backups</Config>
   <Config Name="TZ" Target="TZ" Default="Etc/UTC" Mode="" Description="Timezone for log timestamps. Concise's own date calculations are always UTC, so this is cosmetic." Type="Variable" Display="advanced" Required="false" Mask="false">Etc/UTC</Config>
   <Config Name="UMASK" Target="UMASK" Default="022" Mode="" Description="File-creation mask for the database and backups." Type="Variable" Display="advanced" Required="false" Mask="false">022</Config>
   <Config Name="TRUST_PROXY" Target="TRUST_PROXY" Default="0" Mode="" Description="Number of reverse-proxy hops to trust for client IPs (rate limiting, audit log). Set to 1 behind a single proxy; 0 when exposed directly." Type="Variable" Display="advanced" Required="false" Mask="false">0</Config>
