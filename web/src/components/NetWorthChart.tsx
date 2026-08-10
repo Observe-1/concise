@@ -6,6 +6,9 @@ import {
 import type { GoalDto, HistoryPointDto, HistoryRange } from '@api';
 import { ageMarkers, type AgeMarker } from '../lib/ageMarkers.js';
 import { goalMarkers, type GoalMarker } from '../lib/goalMarkers.js';
+import {
+  buildAchievedPanel, buildDeadlinePanel, buildNowPanel, type FlagPanel,
+} from '../lib/goalPanels.js';
 import { expandSinglePoint } from '../lib/flatline.js';
 import { useDateFormat } from '../hooks/useDateFormat.js';
 import { formatMinor, formatMinorCompact } from '../lib/money.js';
@@ -193,26 +196,28 @@ export function NetWorthChart({
     flagSuppressRef.current = false;
     setHoveredFlag(null);
   }, [goalLines, nowMarker, clearHideTimer]);
-  // Detail panels (assets / liabilities / net worth, today vs predicted) for
-  // every flag, keyed by id. Today's portfolio comes from the projection's
-  // boundary point; each goal's predicted figures from its ETA point. Both of a
-  // goal's lines (deadline + achieved) share one panel keyed by goal id.
+  // Detail panels, keyed by flag id. The Now flag gets the real portfolio "as
+  // of today". Each goal line gets its OWN panel, about the moment it marks —
+  // not shared between the two — so hovering "deadline" answers "what happens
+  // by then / am I on track", and hovering "achieved" answers "when will this
+  // actually happen / how does that compare to my deadline". Mixing the two
+  // into one card (the pre-redesign behaviour) is what made hovering the
+  // deadline line show the *achieved* projection under a "currently
+  // predicted" heading, with the deadline itself buried in a footnote.
   const flagPanels = useMemo(() => {
     const panels = new Map<string, FlagPanel>();
     const todayPoint = nowMarker ? data.find((p) => p.date === nowMarker) : undefined;
     if (nowMarker) panels.set('now', buildNowPanel(todayPoint, currency));
-    // Predicted figures are read at the *same* point the green "achieved" line
-    // sits on, so the card's numbers land exactly on the objective (rather than
-    // at the server's rough ETA, which the plotted projection needn't match).
     const achievedByGoal = new Map<number, string>();
     for (const m of goalLines) if (m.kind === 'achieved') achievedByGoal.set(m.goal.id, m.x);
     for (const marker of goalLines) {
-      const key = `goal-${marker.goal.id}`;
+      const key = markerKey(marker);
       if (panels.has(key)) continue;
-      const { goal } = marker;
-      const achievedX = achievedByGoal.get(goal.id);
-      const etaPoint = achievedX ? data.find((p) => p.date === achievedX) : undefined;
-      panels.set(key, buildGoalPanel(goal, todayPoint, etaPoint, achievedX ?? null, currency, formatLong));
+      const point = data.find((p) => p.date === marker.x);
+      if (!point) continue;
+      panels.set(key, marker.kind === 'deadline'
+        ? buildDeadlinePanel(marker.goal, point, achievedByGoal.get(marker.goal.id) ?? null, currency, formatLong)
+        : buildAchievedPanel(marker.goal, point, currency, formatLong));
     }
     return panels;
   }, [data, goalLines, nowMarker, currency, formatLong]);
@@ -476,7 +481,7 @@ const ChartCanvas = memo(function ChartCanvas({
                 label={(props) => (
                   <MarkerFlag
                     {...props}
-                    id={`goal-${marker.goal.id}`}
+                    id={markerKey(marker)}
                     label={marker.label}
                     tone={achieved ? 'achieved' : 'goal'}
                     slot={0}
@@ -521,69 +526,17 @@ const ChartCanvas = memo(function ChartCanvas({
 });
 
 // ---- marker flag hover panels (Now / goals) ----
+// Panel building (buildNowPanel / buildDeadlinePanel / buildAchievedPanel) and
+// the FlagPanel shape live in lib/goalPanels.ts — pure and unit-tested there,
+// independent of recharts and this component's rendering.
 
-interface PanelRow { label: string; value: string }
-interface PanelSectionData { heading: string; sub?: string; rows: PanelRow[] }
-/** `footnote` is a muted caption under the sections — e.g. the goal deadline. */
-interface FlagPanel { title: string; sections: PanelSectionData[]; footnote?: string }
 /** The hovered flag's id and the pixel position of its pill, so the HTML
  *  detail card can be placed over the chart. */
 interface HoveredFlag { id: string; x: number; y: number }
 
-/** A goal contributes up to two lines (deadline + achieved); this disambiguates
- *  them for keys and the crowding check while both share one detail panel. */
+/** A goal contributes up to two lines (deadline + achieved), each with its
+ *  own flag id and detail panel — this key disambiguates them for both. */
 const markerKey = (m: GoalMarker) => `${m.kind}-${m.goal.id}`;
-
-const clampPct = (v: number) => Math.min(100, Math.max(0, Math.round(v)));
-
-/** Assets / liabilities / net worth for a chart point, plus an optional goal
- *  percentage — the rows shown in each section of a flag's detail card. */
-function portfolioRows(point: HistoryPointDto, currency: string, goalPct?: number): PanelRow[] {
-  const rows: PanelRow[] = [
-    { label: 'Assets', value: formatMinor(point.assetsMinor, currency) },
-    { label: 'Liabilities', value: formatMinor(point.liabilitiesMinor, currency) },
-    { label: 'Net worth', value: formatMinor(point.netWorthMinor, currency) },
-  ];
-  if (goalPct !== undefined) rows.push({ label: 'Goal', value: `${goalPct}%` });
-  return rows;
-}
-
-/**
- * A goal flag's detail: the real portfolio "As of today", and (when the goal is
- * projected to be reached within the window) the projected portfolio "Currently
- * predicted" at its ETA — each with assets, liabilities, net worth and the goal
- * percentage. The predicted goal % is the projected net worth against the target
- * (a payoff goal is, by definition of its ETA line, projected complete = 100%).
- * When the goal has a deadline, a muted "at time of goal deadline · <date>"
- * caption sits under the predicted figures to set them apart from the deadline.
- */
-function buildGoalPanel(
-  goal: GoalDto, todayPoint: HistoryPointDto | undefined,
-  etaPoint: HistoryPointDto | undefined, etaDate: string | null, currency: string,
-  formatLong: (iso: string) => string,
-): FlagPanel {
-  const todayPct = clampPct(goal.progressPct);
-  const predictedPct = goal.goalType === 'liability_payoff'
-    ? 100
-    : (goal.targetMinor > 0 && etaPoint ? clampPct((etaPoint.netWorthMinor / goal.targetMinor) * 100) : todayPct);
-  const sections: PanelSectionData[] = [];
-  if (todayPoint) sections.push({ heading: 'As of today', rows: portfolioRows(todayPoint, currency, todayPct) });
-  if (etaPoint && etaDate) {
-    sections.push({
-      heading: 'Currently predicted', sub: formatLong(etaDate), rows: portfolioRows(etaPoint, currency, predictedPct),
-    });
-  }
-  const footnote = goal.targetDate ? `at time of goal deadline · ${formatLong(goal.targetDate)}` : undefined;
-  return { title: goal.name, sections, footnote };
-}
-
-/** The Now flag's detail: just the real portfolio at the projection boundary. */
-function buildNowPanel(todayPoint: HistoryPointDto | undefined, currency: string): FlagPanel {
-  return {
-    title: 'Now',
-    sections: todayPoint ? [{ heading: 'As of today', rows: portfolioRows(todayPoint, currency) }] : [],
-  };
-}
 
 type FlagTone = 'now' | 'goal' | 'achieved';
 
