@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { csrf, loginAgent, makeTestWorld, type TestWorld } from '../helpers.js';
+import { createUser, csrf, loginAgent, makeTestWorld, type TestWorld } from '../helpers.js';
 import { seed } from '../../src/db/seed.js';
+import { repairPhantomSnapshots, repairPreHistoryZeroSnapshots } from '../../src/db/repair.js';
 
 describe('dashboard API', () => {
   let world: TestWorld;
@@ -316,6 +317,50 @@ describe('dashboard API', () => {
     expect(res.body.netWorthMinor).toBe(0);
     const history = await emptyAgent.get('/api/dashboard/history?range=ALL');
     expect(history.body.points).toHaveLength(0);
+  });
+});
+
+// BUG-003 v0.1: repairPhantomSnapshots used to recompute from a user's
+// earliest SNAPSHOT (including legacy wealth points, often decades before
+// they owned anything), writing a real £0.00 computed row for every day in
+// between — which then swamped the sparse legacy points during downsampling,
+// collapsing the legacy era to a flat zero line. Runs both one-time repairs
+// exactly as a real server restart would, then checks the actual endpoint.
+describe('legacy wealth survives the phantom-snapshot repair (BUG-003)', () => {
+  it('keeps every legacy point visible in /history?range=20Y', async () => {
+    const world = makeTestWorld();
+    createUser(world.ctx, 'legacy', 'password123');
+    const agent = await loginAgent(world.app, 'legacy', 'password123');
+
+    const legacyDates: string[] = [];
+    for (let y = 2006; y <= 2025; y++) {
+      const date = `${y}-06-11`;
+      legacyDates.push(date);
+      await csrf(agent.post('/api/history/legacy')).send({ date, netWorthMinor: y * 1000 }).expect(201);
+    }
+    // Real tracking starts today, decades after the legacy era.
+    await csrf(agent.post('/api/assets')).send({ category: 'cash', name: 'Checking', valueMinor: 5_000_00 });
+
+    // Simulate what every server restart does.
+    repairPhantomSnapshots(world.ctx.db, world.ctx.now);
+    repairPreHistoryZeroSnapshots(world.ctx.db);
+
+    const res = await agent.get('/api/dashboard/history?range=20Y');
+    expect(res.status).toBe(200);
+    const dates = new Set((res.body.points as { date: string }[]).map((p) => p.date));
+    for (const d of legacyDates) expect(dates.has(d)).toBe(true);
+
+    // The BUG-001 fix must still hold: no phantom non-zero computed rows
+    // before the holding's first (and only) valuation.
+    const phantom = world.ctx.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM snapshots
+         WHERE user_id = (SELECT id FROM users WHERE username = 'legacy')
+           AND source = 'computed' AND assets_minor > 0
+           AND snapshot_date < (SELECT MIN(substr(recorded_at,1,10)) FROM asset_valuations)`,
+      )
+      .get() as { n: number };
+    expect(phantom.n).toBe(0);
   });
 });
 

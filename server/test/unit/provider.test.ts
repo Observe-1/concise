@@ -167,4 +167,23 @@ describe('downsample', () => {
     expect(out[0]!.date).toBe('2016-01-01');
     expect(out[out.length - 1]!.date).toBe(dense[dense.length - 1]!.date);
   });
+
+  // BUG-003 v0.1, fix 5.3: even correct time-even sampling can still land a
+  // grid point next to (not on) a legacy point inside a densely-tracked era,
+  // where the very next real row carries a different value and would
+  // otherwise win the grid slot. `keep` guarantees they survive regardless.
+  it('with a `keep` predicate, always preserves every matching point verbatim, however densely it is surrounded', () => {
+    const dense = dailySeries('2001-07-15', 9134); // ~25 years, daily
+    const legacyDays = Array.from({ length: 25 }, (_, i) => Math.floor((i * 9134) / 25));
+    const points = dense.map((p, i) => (legacyDays.includes(i) ? { ...p, v: 'legacy' } : p));
+
+    const out = downsample(points, 400, (p) => p.v === 'legacy');
+
+    expect(out.filter((p) => p.v === 'legacy')).toHaveLength(25);
+    for (const day of legacyDays) {
+      expect(out.some((p) => p.date === dense[day]!.date && p.v === 'legacy')).toBe(true);
+    }
+    expect(out.length).toBeLessThanOrEqual(400);
+    expect([...out].every((p, i, arr) => i === 0 || p.date > arr[i - 1]!.date)).toBe(true);
+  });
 });

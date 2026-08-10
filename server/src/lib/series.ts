@@ -49,15 +49,39 @@ const isoOfDay = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 
  * relabelled with its own grid date, so the category axis sees genuinely
  * even spacing. Always keeps the series' true first and last point (isolated
  * boundary data, e.g. a lone legacy point, must survive) and its own date.
+ *
+ * `keep`, when given, marks points that must always survive verbatim — own
+ * date, own value, never relabelled — regardless of where the time grid
+ * lands. User-entered legacy wealth points are sparse ground truth, not
+ * samples of a continuous series: even correct time-even sampling can still
+ * land a grid point next to (not on) one, in a densely-tracked era where the
+ * very next real row carries a different value and would otherwise win the
+ * grid slot. The remaining `max - kept.length` budget is spent resampling
+ * everything else as usual.
  */
-export function downsample<T extends { date: string }>(points: T[], max: number): T[] {
+export function downsample<T extends { date: string }>(points: T[], max: number, keep?: (p: T) => boolean): T[] {
+  if (points.length <= 1 || !keep) return resampleByTime(points, max);
+
+  const kept = points.filter(keep);
+  if (kept.length >= max) return kept;
+  const rest = points.filter((p) => !keep(p));
+  const resampledRest = resampleByTime(rest, max - kept.length);
+  const keptDates = new Set(kept.map((p) => p.date));
+  const merged = [...kept, ...resampledRest.filter((p) => !keptDates.has(p.date))];
+  merged.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return merged;
+}
+
+function resampleByTime<T extends { date: string }>(points: T[], max: number): T[] {
+  if (max <= 0) return [];
   if (points.length <= 1) return points;
   const firstDay = dayNum(points[0]!.date);
   const lastDay = dayNum(points[points.length - 1]!.date);
   const span = lastDay - firstDay;
   if (span <= 0) return points; // everything on one calendar day — nothing to spread out
+  if (max === 1) return [points[points.length - 1]!]; // just the latest point fits the budget
 
-  const bucketCount = Math.max(2, Math.min(max, span + 1));
+  const bucketCount = Math.min(max, span + 1); // >= 2 here: max >= 2 and span+1 >= 2 (span > 0)
   const out: T[] = [];
   let cursor = 0;
   for (let b = 0; b < bucketCount; b++) {

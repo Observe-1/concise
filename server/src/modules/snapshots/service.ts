@@ -123,6 +123,15 @@ function valueAt(anchors: Anchor[], i: number, d: number): number {
  * rows are preserved by the upsert guard. Note: interpolation looks one
  * anchor ahead, so callers that change a valuation must recompute from the
  * holding's previous anchor (see history service), not just the changed day.
+ *
+ * Every day in range gets a row, including a real £0.00 for a day no holding
+ * had an anchor yet — deliberately: callers that recompute here (deleting a
+ * holding, toggling excludeFromTotals, editing a past entry, …) always start
+ * from a day something WAS being tracked, so "nothing left" on that day is a
+ * definite zero, not an absence of data. Days that predate tracking entirely
+ * — decades-old legacy wealth points with no real holding yet — must never
+ * reach this function with such an early `fromISO` in the first place; see
+ * db/repair.ts, which is the one caller that used to get this wrong.
  */
 export function recomputeSnapshotRange(
   db: DatabaseSync,
