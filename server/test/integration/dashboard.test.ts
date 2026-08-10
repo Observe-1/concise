@@ -362,6 +362,51 @@ describe('legacy wealth survives the phantom-snapshot repair (BUG-003)', () => {
       .get() as { n: number };
     expect(phantom.n).toBe(0);
   });
+
+  // BUG-003 §5.3: the case that actually stresses downsampling — a handful of
+  // yearly legacy points sitting next to a DENSE recent era (a backdated
+  // holding produces one computed row per day), so the legacy rows are
+  // outnumbered ~20:1 and a blind stride would drop most of them. They are
+  // user-entered ground truth, so every one inside the window must survive
+  // whatever else is in the series and however the series is thinned.
+  it('keeps every legacy point even when swamped by a year of daily computed rows', async () => {
+    const world = makeTestWorld();
+    createUser(world.ctx, 'dense', 'password123');
+    const agent = await loginAgent(world.app, 'dense', 'password123');
+
+    const legacyYears: number[] = [];
+    for (let y = 2006; y <= 2025; y++) {
+      legacyYears.push(y);
+      await csrf(agent.post('/api/history/legacy'))
+        .send({ date: `${y}-06-11`, netWorthMinor: y * 1000 }).expect(201);
+    }
+    // Backdated a year: ~366 daily computed rows against 20 yearly legacy rows.
+    await csrf(agent.post('/api/assets'))
+      .send({ category: 'cash', name: 'Savings', valueMinor: 61_000_00, asOf: '2025-06-11' }).expect(201);
+
+    repairPhantomSnapshots(world.ctx.db, world.ctx.now);
+    repairPreHistoryZeroSnapshots(world.ctx.db);
+
+    const computed = world.ctx.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM snapshots
+         WHERE user_id = (SELECT id FROM users WHERE username = 'dense') AND source = 'computed'`,
+      )
+      .get() as { n: number };
+    expect(computed.n).toBeGreaterThan(300); // the legacy rows really are outnumbered
+
+    // Each range keeps every legacy point that falls inside its own window.
+    for (const [range, from] of [['10Y', 2016], ['20Y', 2006], ['ALL', 0]] as const) {
+      const res = await agent.get(`/api/dashboard/history?range=${range}`);
+      expect(res.status).toBe(200);
+      const dates = new Set((res.body.points as { date: string }[]).map((p) => p.date));
+      const expected = legacyYears.filter((y) => y >= from);
+      expect(expected.length).toBeGreaterThan(0);
+      for (const y of expected) {
+        expect(dates.has(`${y}-06-11`), `${range} dropped legacy point ${y}-06-11`).toBe(true);
+      }
+    }
+  });
 });
 
 describe('market symbol lookup', () => {
