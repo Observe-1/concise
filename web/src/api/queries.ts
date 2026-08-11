@@ -3,9 +3,9 @@ import {
 } from '@tanstack/react-query';
 import type {
   BackupOverviewDto, BackupRunResultDto, BackupSettingsDto, CombinedSummaryDto, CompareDto,
-  DashboardChangesDto, DashboardSummaryDto, DateFormatId, GoalDto, HistoryDto, HistoryEntryDto, HistoryRange,
-  HoldingChangeDto, HoldingCompositionDto, HoldingDetailDto, HoldingDto, HouseholdStatusDto, LegacySnapshotDto,
-  PredictionDto, PropertyCountryDto,
+  DashboardChangesDto, DashboardSummaryDto, DateFormatId, DetailedHealthDto, GoalDto, HistoryDto, HistoryEntryDto,
+  HistoryRange, HoldingChangeDto, HoldingCompositionDto, HoldingDetailDto, HoldingDto, HouseholdStatusDto,
+  LegacySnapshotDto, PredictionDto, PropertyCountryDto,
   RecurringDto, SessionUser, SettingsDto, SymbolLookupDto, ValuationMode,
 } from '@api';
 import { api, ApiError } from './client.js';
@@ -448,6 +448,18 @@ export function useCombinedHistory(range: HistoryRange, enabled: boolean) {
     queryFn: () => api<HistoryDto>(`/api/household/combined/history?range=${range}`),
     enabled,
     placeholderData: keepPreviousData,
+  });
+}
+
+// ---------- health ----------
+
+/** App version, sourced from the server's unauthenticated health endpoint so it
+ *  always matches what's actually deployed. */
+export function useAppVersion() {
+  return useQuery({
+    queryKey: ['health', 'detailed'],
+    queryFn: () => api<DetailedHealthDto>('/api/health/detailed'),
+    staleTime: Infinity,
   });
 }
 

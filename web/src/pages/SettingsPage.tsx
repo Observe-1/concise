@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { DateFormatId } from '@api';
 import {
-  useBackupOverview, useDeleteAllData, useDeleteLegacyWealth, useLegacyWealth, useLogout, useMe,
+  useAppVersion, useBackupOverview, useDeleteAllData, useDeleteLegacyWealth, useLegacyWealth, useLogout, useMe,
   useRunBackup, useSetLegacyWealth, useSettings, useUpdateBackupSettings, useUpdateSettings,
 } from '../api/queries.js';
 import { HistoryEntries } from '../components/HistoryEntries.js';
@@ -36,6 +36,7 @@ type SectionKey = (typeof SECTIONS)[number]['key'];
 export function SettingsPage() {
   const { section } = useParams();
   const navigate = useNavigate();
+  const { data: health } = useAppVersion();
   const active: SectionKey = SECTIONS.some((s) => s.key === section)
     ? (section as SectionKey)
     : 'account';
@@ -70,6 +71,7 @@ export function SettingsPage() {
       {active === 'legal' && <LegalSection />}
 
       <p className="px-1 text-center text-xs text-ink-600">Concise — private, self-hosted personal finance.</p>
+      {health && <p className="px-1 text-center text-xs text-ink-600">Version {health.version}</p>}
     </div>
   );
 }
