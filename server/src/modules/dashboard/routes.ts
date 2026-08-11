@@ -219,7 +219,9 @@ export function dashboardRoutes(ctx: AppContext): Router {
     const assetsReal = rows.map((r) => Math.round(r.assets_minor * factor(r.date)));
     const liabilitiesReal = rows.map((r) => Math.round(r.liabilities_minor * factor(r.date)));
     const netWorthReal = rows.map((_, i) => assetsReal[i]! - liabilitiesReal[i]!);
-    const trend = computeTrend(netWorthReal, trendWindow);
+    // Windowed by each row's own date: snapshot rows are NOT one per day for a
+    // user with legacy wealth points (yearly) beside tracked history (daily).
+    const trend = computeTrend(netWorthReal, rows.map((r) => r.date), trendWindow);
 
     // Carries `source` through downsampling (legacy points must always
     // survive it — see downsample's `keep` param), stripped before the

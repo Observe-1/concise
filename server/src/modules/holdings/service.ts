@@ -207,15 +207,18 @@ export function holdingHistory(
     .get(id) as { recorded_at: string } | undefined;
   if (!first) return { range, trendWindow, points: [] };
   const firstDate = first.recorded_at.slice(0, 10);
-  // Full daily series so the trend never re-fits to the visible window.
+  // Full daily series so the trend never re-fits to the visible window. This
+  // one IS exactly one value per calendar day, so its dates are just the day
+  // sequence — built explicitly because computeTrend windows by date.
   const values = holdingDailySeries(ctx.db, k, id, firstDate, today);
-  const trend = computeTrend(values, trendWindow);
+  const dates: string[] = [];
+  for (let d = firstDate; d <= today; d = addDays(d, 1)) dates.push(d);
+  const trend = computeTrend(values, dates, trendWindow);
   const start = rangeStart(range, today);
   const isAsset = k.kind === 'asset';
   const points: HistoryPointDto[] = [];
-  let i = 0;
-  for (let d = firstDate; d <= today; d = addDays(d, 1), i++) {
-    if (start && d < start) continue;
+  dates.forEach((d, i) => {
+    if (start && d < start) return;
     const v = values[i] ?? 0;
     points.push({
       date: d,
@@ -224,7 +227,7 @@ export function holdingHistory(
       netWorthMinor: v,
       trendMinor: trend[i] ?? v,
     });
-  }
+  });
   return { range, trendWindow, points: downsample(points, MAX_GRAPH_POINTS) };
 }
 

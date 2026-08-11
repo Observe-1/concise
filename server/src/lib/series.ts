@@ -13,25 +13,69 @@ export const TREND_WINDOW_MAX_DAYS = 365;
 /** Most points any chart series is downsampled to before it leaves the API. */
 export const MAX_GRAPH_POINTS = 400;
 
+const DAY_MS = 86_400_000;
+const isoOfDay = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10);
+
 /**
- * Centred moving average over the full daily series. Returns one trend value
- * per input row (edges use the partial window). O(n) via prefix sums.
+ * Days since 1970-01-01 for an ISO YYYY-MM-DD date, by integer arithmetic
+ * (Howard Hinnant's days_from_civil). Equivalent to parsing the string as a
+ * UTC date, but ~30x cheaper: this runs once per row in both computeTrend and
+ * downsample, so on a 45-year daily history it is called tens of thousands of
+ * times per chart request. Only the first 10 characters are read, so a full
+ * ISO timestamp works too.
  */
-export function computeTrend(values: number[], windowDays = TREND_WINDOW_DEFAULT_DAYS): number[] {
+function dayNum(iso: string): number {
+  const y0 = Number(iso.slice(0, 4));
+  const m = Number(iso.slice(5, 7));
+  const d = Number(iso.slice(8, 10));
+  const y = y0 - (m <= 2 ? 1 : 0);
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;                                        // [0, 399]
+  const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1; // [0, 365]
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146_097 + doe - 719_468;
+}
+
+/**
+ * Centred moving average of `values` over a window of `windowDays` CALENDAR
+ * DAYS around each row's own date. Returns one trend value per input row
+ * (edges use the partial window). O(n) via prefix sums + a sliding window.
+ *
+ * The window is measured in days rather than in rows because a snapshot
+ * series is not necessarily one row per day: a portfolio with yearly legacy
+ * wealth points and daily rows only for the tracked era mixes both densities
+ * in a single array. Windowing by row index there makes a 2020 point average
+ * in rows from 2026 — the trend stops describing its own date at all, and
+ * flattens to a near-constant line sitting far above (or below) the value it
+ * is supposed to be smoothing.
+ *
+ * `dates` must be ISO YYYY-MM-DD, ascending, and parallel to `values`. It is
+ * required, not inferred: passing only values is exactly the assumption
+ * ("one row = one day") that made the trend wrong in the first place.
+ */
+export function computeTrend(
+  values: number[],
+  dates: string[],
+  windowDays = TREND_WINDOW_DEFAULT_DAYS,
+): number[] {
   const half = Math.floor(windowDays / 2);
   const prefix = new Array<number>(values.length + 1);
   prefix[0] = 0;
   for (let i = 0; i < values.length; i++) prefix[i + 1] = prefix[i]! + values[i]!;
-  return values.map((_, i) => {
-    const lo = Math.max(0, i - half);
-    const hi = Math.min(values.length - 1, i + half);
-    return Math.round((prefix[hi + 1]! - prefix[lo]!) / (hi - lo + 1));
-  });
-}
 
-const DAY_MS = 86_400_000;
-const dayNum = (iso: string) => Math.floor(Date.parse(`${iso}T00:00:00Z`) / DAY_MS);
-const isoOfDay = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10);
+  const days = dates.map(dayNum);
+  const out = new Array<number>(values.length);
+  // Both bounds only ever move forward (dates ascend), so the window slides
+  // across the series once: O(n) overall, not O(n × window).
+  let lo = 0;
+  let hi = 0;
+  for (let i = 0; i < values.length; i++) {
+    while (days[lo]! < days[i]! - half) lo++;
+    while (hi + 1 < values.length && days[hi + 1]! <= days[i]! + half) hi++;
+    out[i] = Math.round((prefix[hi + 1]! - prefix[lo]!) / (hi - lo + 1));
+  }
+  return out;
+}
 
 /**
  * Thin a chronological series to at most `max` points, evenly spaced by
