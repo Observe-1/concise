@@ -97,12 +97,16 @@ describe('SimulatedPriceProvider', () => {
 });
 
 describe('computeTrend', () => {
+  /** Consecutive daily dates, the shape a fully-tracked series has. */
+  const daily = (n: number, start = '2020-01-01') =>
+    Array.from({ length: n }, (_, i) => addDays(start, i));
+
   it('preserves length and flattens noise around a constant level', () => {
     const flat = new Array(200).fill(1000);
-    expect(computeTrend(flat)).toEqual(flat);
+    expect(computeTrend(flat, daily(200))).toEqual(flat);
 
     const noisy = Array.from({ length: 200 }, (_, i) => 1000 + (i % 2 === 0 ? 50 : -50));
-    const trend = computeTrend(noisy);
+    const trend = computeTrend(noisy, daily(200));
     expect(trend).toHaveLength(200);
     // interior trend values hug the mean far more tightly than the raw series
     for (const v of trend.slice(50, 150)) expect(Math.abs(v - 1000)).toBeLessThan(5);
@@ -110,10 +114,68 @@ describe('computeTrend', () => {
 
   it('follows a linear drift', () => {
     const rising = Array.from({ length: 300 }, (_, i) => i * 100);
-    const trend = computeTrend(rising);
+    const trend = computeTrend(rising, daily(300));
     expect(trend[250]!).toBeGreaterThan(trend[50]!);
     // centred window → interior trend matches the line exactly
     expect(trend[150]).toBe(15_000);
+  });
+
+  // BUG-005: snapshot rows are not always one per calendar day. A portfolio
+  // with yearly legacy wealth points beside a densely-tracked recent era mixes
+  // both in one array, and windowing by ROW INDEX then averages a 2020 point
+  // together with rows from 2026 — the trend stops describing its own date,
+  // collapsing to a near-constant line far above the values it smooths.
+  it('windows by calendar days, not row count, on a mixed-density series', () => {
+    const values: number[] = [];
+    const dates: string[] = [];
+    // 25 yearly legacy points climbing 5k -> 57.6k …
+    for (let y = 2001; y <= 2025; y++) {
+      dates.push(`${y}-07-14`);
+      values.push(Math.round(5_000_00 + ((y - 2001) / 24) * 52_600_00));
+    }
+    // … then ~13 months of daily rows at a much higher, flat level.
+    for (let d = '2025-07-15'; d <= '2026-08-10'; d = addDays(d, 1)) {
+      dates.push(d);
+      values.push(61_000_00);
+    }
+
+    const trend = computeTrend(values, dates, 50);
+
+    // A yearly point is alone inside a 50-day window, so its trend is itself —
+    // never dragged toward the distant dense era.
+    for (let i = 0; i < 24; i++) expect(trend[i]).toBe(values[i]);
+
+    // The trend must still RISE across the legacy era, not sit flat: the old
+    // row-indexed window gave every legacy point almost the same average.
+    expect(trend[20]!).toBeGreaterThan(trend[5]!);
+
+    // Deep inside the dense era a 50-day window is 51 daily rows of one value.
+    const mid = dates.indexOf('2026-01-15');
+    expect(trend[mid]).toBe(61_000_00);
+  });
+
+  // On a contiguous daily series, "window by N days" and "window by N rows"
+  // are the same thing by definition — so the date arithmetic behind the day
+  // window (integer days_from_civil, not Date parsing) must reproduce the
+  // row-indexed result exactly. Spans leap days and a century boundary, where
+  // a hand-rolled calendar conversion is most likely to drift.
+  it('matches a row-indexed window exactly on a contiguous daily series', () => {
+    for (const from of ['1999-11-15', '2024-01-10', '2100-02-20']) {
+      const n = 400;
+      const dates = Array.from({ length: n }, (_, i) => addDays(from, i));
+      const values = Array.from({ length: n }, (_, i) => 1000 + i * 7);
+      const half = Math.floor(91 / 2);
+      const expected = values.map((_, i) => {
+        const lo = Math.max(0, i - half);
+        const hi = Math.min(n - 1, i + half);
+        let sum = 0;
+        for (let k = lo; k <= hi; k++) sum += values[k]!;
+        return Math.round(sum / (hi - lo + 1));
+      });
+      expect(computeTrend(values, dates, 91), `daily series from ${from}`).toEqual(expected);
+    }
+    // Leap day is a real day, not skipped: 2024-02-29 sits between its neighbours.
+    expect(addDays('2024-02-28', 1)).toBe('2024-02-29');
   });
 });
 
